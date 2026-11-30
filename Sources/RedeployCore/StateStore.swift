@@ -3,19 +3,22 @@ import Foundation
 public struct RunState: Codable, Sendable, Equatable {
     public var lastLog: String?
     public var health: AppHealth
+    public var skipped: Bool
 
-    public init(lastLog: String? = nil, health: AppHealth = .healthy) {
+    public init(lastLog: String? = nil, health: AppHealth = .healthy, skipped: Bool = false) {
         self.lastLog = lastLog
         self.health = health
+        self.skipped = skipped
     }
 
     private enum CodingKeys: String, CodingKey {
-        case lastError, lastErrorAt, lastLog, failureNotified, urgentNotifiedExpiry
+        case lastError, lastErrorAt, lastLog, failureNotified, urgentNotifiedExpiry, skipped
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         lastLog = try container.decodeIfPresent(String.self, forKey: .lastLog)
+        skipped = try container.decodeIfPresent(Bool.self, forKey: .skipped) ?? false
         let failure: Failure? = if let message = try container.decodeIfPresent(String.self, forKey: .lastError) {
             .deployFailed(message: message, at: try container.decodeIfPresent(Date.self, forKey: .lastErrorAt) ?? .now)
         } else if try container.decodeIfPresent(Bool.self, forKey: .failureNotified) == true {
@@ -39,6 +42,7 @@ public struct RunState: Codable, Sendable, Equatable {
         }
         try container.encode(health.failure != nil, forKey: .failureNotified)
         try container.encodeIfPresent(health.urgentNotifiedExpiry, forKey: .urgentNotifiedExpiry)
+        if skipped { try container.encode(true, forKey: .skipped) }
     }
 }
 

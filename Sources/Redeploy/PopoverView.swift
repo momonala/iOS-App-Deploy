@@ -53,11 +53,11 @@ struct PopoverView: View {
         HStack {
             Text("iOS App Deploy").font(.system(size: 13, weight: .semibold))
             Spacer()
-            Button("Deploy All") { Task { await model.deployAll() } }
+            Button(deployLabel) { Task { await model.deployAll() } }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
-                .disabled(model.run.isChecking || model.run.isDeploying)
-                .help("Redeploy every app now, regardless of time left")
+                .disabled(model.run.isChecking || model.run.isDeploying || model.activeApps.isEmpty)
+                .help("Redeploy every app not skipped now, regardless of time left")
             if model.run.isChecking {
                 ProgressView().controlSize(.small).frame(width: 24, height: 24)
             } else {
@@ -88,6 +88,11 @@ struct PopoverView: View {
         .padding(.bottom, 4)
     }
 
+    private var deployLabel: String {
+        let count = model.activeApps.count
+        return count == model.apps.count ? "Deploy All" : "Deploy \(count)"
+    }
+
     @ViewBuilder
     private var phoneRow: some View {
         PhoneRow(phone: model.phone, name: model.deviceName, udid: model.config?.device.udid ?? "", expanded: phoneExpanded)
@@ -108,7 +113,9 @@ struct PopoverView: View {
     private func appRow(_ app: AppStatus) -> some View {
         let isFailed = if case .failed = app.phase { true } else { false }
         let expanded = expandedOverride[app.id] ?? isFailed
-        AppRow(app: app, thresholdDays: model.thresholdDays, expanded: expanded)
+        AppRow(app: app, thresholdDays: model.thresholdDays, expanded: expanded) {
+            model.setSkipped(app.id, !app.skipped)
+        }
             .background(
                 RoundedRectangle(cornerRadius: Metrics.rowRadius)
                     .fill(Color.primary.opacity(expanded || hovered == app.id ? 0.06 : 0))
@@ -247,34 +254,45 @@ private struct AppRow: View {
     let app: AppStatus
     let thresholdDays: Int?
     let expanded: Bool
+    let toggleSkipped: () -> Void
 
     var body: some View {
         HStack(spacing: Metrics.columnGap) {
-            AppIcon(image: app.icon)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(app.config.name).fontWeight(.medium).lineLimit(1)
-                    Spacer(minLength: 6)
-                    if let version = app.record?.version {
-                        Text(version)
-                            .font(.system(size: Metrics.small))
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                    }
-                }
-                subtitle
-                if case .deploying(let step, let total, _, _) = app.phase {
-                    ProgressView(value: Double(step), total: Double(max(total, 1)))
-                        .progressViewStyle(.linear)
-                        .controlSize(.small)
-                }
+            Button(action: toggleSkipped) { SelectionCircle(checked: !app.skipped) }
+                .buttonStyle(.plain)
+            HStack(spacing: Metrics.columnGap) {
+                AppIcon(image: app.icon)
+                content
             }
+            .opacity(app.skipped ? 0.45 : 1)
+            .animation(.easeOut(duration: 0.12), value: app.skipped)
             Spacer(minLength: 0)
             Chevron(expanded: expanded)
         }
         .padding(.horizontal, Metrics.outer)
         .padding(.vertical, 6)
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(app.config.name).fontWeight(.medium).lineLimit(1)
+                Spacer(minLength: 6)
+                if let version = app.record?.version {
+                    Text(version)
+                        .font(.system(size: Metrics.small))
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+            }
+            subtitle
+            if case .deploying(let step, let total, _, _) = app.phase {
+                ProgressView(value: Double(step), total: Double(max(total, 1)))
+                    .progressViewStyle(.linear)
+                    .controlSize(.small)
+            }
+        }
     }
 
     @ViewBuilder
@@ -311,7 +329,8 @@ private struct AppRow: View {
     }
 
     private func expiryLine(_ expiry: Date, now: Date) -> some View {
-        let color: Color = expiry <= now ? .red
+        let color: Color = app.skipped ? .secondary
+            : expiry <= now ? .red
             : thresholdDays.map { Policy.needsDeploy(expiresAt: expiry, now: now, thresholdDays: $0) } == true ? .orange
             : .secondary
         return HStack(spacing: 4) {
@@ -320,6 +339,20 @@ private struct AppRow: View {
             Text(Policy.remainingText(until: expiry, now: now))
         }
         .foregroundStyle(color)
+    }
+}
+
+private struct SelectionCircle: View {
+    let checked: Bool
+
+    var body: some View {
+        Image(systemName: checked ? "checkmark.circle.fill" : "circle")
+            .font(.system(size: 19, weight: .light))
+            .symbolRenderingMode(.palette)
+            .foregroundStyle(checked ? Color.white : Color(nsColor: .tertiaryLabelColor), checked ? Color.accentColor : .clear)
+            .contentTransition(.symbolEffect(.replace, options: .speed(1.3)))
+            .frame(width: 22, height: 22)
+            .contentShape(Rectangle())
     }
 }
 

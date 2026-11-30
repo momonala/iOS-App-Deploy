@@ -37,6 +37,7 @@ struct AppStatus: Identifiable {
     var extensionProfiles: [InstalledProfile] = []
     var crashes: [CrashReport] = []
     var phase: Phase = .idle
+    var skipped = false
     var onPhone: SourceState<OnPhone> = .idle(.unknown)
     var lastLog: URL?
     var iconURL: URL?
@@ -86,14 +87,16 @@ final class AppModel {
     var installedProfiles: Reading<[InstalledProfile]>? { state.installedProfiles }
     var crashes: Reading<[CrashReport]>? { state.crashes }
     var nextRedeployDue: Date? {
-        guard let days = thresholdDays, !apps.isEmpty else { return nil }
-        return apps.map { Policy.deployDueAt(expiresAt: $0.expiresAt, thresholdDays: days) ?? .distantPast }.min()
+        let active = activeApps
+        guard let days = thresholdDays, !active.isEmpty else { return nil }
+        return active.map { Policy.deployDueAt(expiresAt: $0.expiresAt, thresholdDays: days) ?? .distantPast }.min()
     }
-    var failedCount: Int { apps.filter { if case .failed = $0.phase { true } else { false } }.count }
+    var activeApps: [AppStatus] { apps.filter { !$0.skipped } }
+    var failedCount: Int { activeApps.filter { if case .failed = $0.phase { true } else { false } }.count }
 
     var menuBarSymbol: String {
         if run.isDeploying { return "iphone.and.arrow.forward" }
-        let attention = configError != nil || apps.contains { app in
+        let attention = configError != nil || activeApps.contains { app in
             switch app.phase {
             case .failed, .waitingForPhone: true
             default: Policy.isUrgent(expiresAt: app.expiresAt, now: .now)
@@ -175,6 +178,7 @@ final class AppModel {
 
             let saved = state.apps[app.id] ?? RunState()
             status.lastLog = saved.lastLog.map { URL(fileURLWithPath: $0) }
+            status.skipped = saved.skipped
             status.phase = status.phase.merging(persisted: saved.health.failure)
             return status
         }
@@ -290,7 +294,7 @@ final class AppModel {
         await refreshWiFiSync()
         await refreshCrashes()
 
-        let due = apps.filter {
+        let due = activeApps.filter {
             Policy.needsDeploy(expiresAt: $0.expiresAt, now: .now, thresholdDays: config.thresholdDays)
         }
         var allSucceeded = true
@@ -322,7 +326,7 @@ final class AppModel {
         defer { transition(.batchFinished) }
 
         reload()
-        let allSucceeded = await deployTogether(apps.map(\.id))
+        let allSucceeded = await deployTogether(activeApps.map(\.id))
         state.lastCheck = .now
         if allSucceeded { state.lastSuccessfulCheck = .now }
         save()
@@ -418,7 +422,7 @@ final class AppModel {
     }
 
     private func notifyUrgent() {
-        for app in apps {
+        for app in activeApps {
             guard let expiry = app.expiresAt, record(.expiryChecked(expiresAt: expiry, now: .now), for: app.id)
             else { continue }
             let remaining = Policy.remainingText(until: expiry, now: .now)
@@ -431,6 +435,12 @@ final class AppModel {
     }
 
     // MARK: - Actions
+
+    func setSkipped(_ id: String, _ skipped: Bool) {
+        state.apps[id, default: RunState()].skipped = skipped
+        save()
+        reload()
+    }
 
     func openLog(_ id: String) {
         guard let log = index(of: id).flatMap({ apps[$0].lastLog }) else { return }

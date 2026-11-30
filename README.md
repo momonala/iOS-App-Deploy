@@ -38,8 +38,9 @@ For a test runner, `bundleId` is the installed one, which ends in `.xctrunner`.
 
 ## When it deploys
 
-- **Triggers:** app launch, wake from sleep, screen unlock, an hourly timer, and the refresh button. **Deploy All** skips the threshold and redeploys every app. Wake and unlock wait a few seconds first so Wi-Fi can reconnect.
+- **Triggers:** app launch, wake from sleep, screen unlock, an hourly timer, and the refresh button. **Deploy All** skips the threshold and redeploys every app not skipped. Wake and unlock wait a few seconds first so Wi-Fi can reconnect.
 - **Once a day:** automatic triggers are skipped once a check has *succeeded* today. A failed check doesn't count, so the next unlock or the next hour tries again. The refresh button ignores this.
+- **Skipped apps:** clearing the circle at the start of an app row skips that app. Skipped apps are dimmed and left out of checks, Deploy All (which then reads "Deploy 2" and so on), the "Redeploys in" footer, the failed count, the menu bar alert and expiry notifications. Deploy Now in the expanded row still deploys a skipped app. The choice is saved in `state.json`.
 - **Threshold:** an app redeploys when its profile has `thresholdDays` (in `config.json`) or fewer days left. The threshold is also the longest stretch without opening the Mac that I can survive.
 - **All at once:** a check or Deploy All starts every due app's deploy together, always with `--no-launch`, so the app never pops open on the phone. Each deploy clears only its own app's profiles (`cert-exp clear --bundle-id`), so they don't delete each other's.
 
@@ -85,7 +86,7 @@ Open Latest Crash copies the newest report to `~/Library/Logs/Redeploy/Crashes/`
 
 | Path | What |
 |------|------|
-| `~/Library/Application Support/Redeploy/state.json` | last check, last success, per-app failure state, last phone readings |
+| `~/Library/Application Support/Redeploy/state.json` | last check, last success, per-app failure state and skipped flag, last phone readings |
 | `~/Library/Application Support/Redeploy/installed/` | install records, written by the script |
 | `~/Library/Logs/Redeploy/<app>-<time>.log` | script output plus full xcodebuild output, last 10 per app |
 | `~/Library/Logs/Redeploy/Crashes/` | crash reports copied off the phone |

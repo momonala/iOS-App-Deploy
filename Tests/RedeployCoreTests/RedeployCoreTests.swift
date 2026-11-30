@@ -164,6 +164,7 @@ func urgentWithinADayOfExpiry(secondsLeft: TimeInterval, expected: Bool) {
     var state = PersistedState()
     state.lastSuccessfulCheck = now
     state.apps["mnalavadi.Trace"] = RunState(health: .urgent(notifiedExpiry: now + day, failure: .phoneUnreachable))
+    state.apps["mnalavadi.USC"] = RunState(skipped: true)
 
     try store.save(state)
 
