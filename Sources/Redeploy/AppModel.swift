@@ -46,9 +46,16 @@ struct AppStatus: Identifiable {
     var id: String { config.id }
 
     /// The phone's own profile wins when it is newer, as after a deploy straight from Xcode.
-    var expiresAt: Date? {
-        [profile?.expirationDate, phoneProfile?.expirationDate].compactMap { $0 }.max()
+    var validity: DateInterval? {
+        [
+            profile.map { DateInterval(start: $0.creationDate, end: $0.expirationDate) },
+            phoneProfile.map { DateInterval(start: $0.creationDate, end: $0.expirationDate) },
+        ]
+        .compactMap { $0 }
+        .max { $0.end < $1.end }
     }
+
+    var expiresAt: Date? { validity?.end }
 }
 
 @MainActor
@@ -531,6 +538,13 @@ enum Format {
         return formatter
     }()
 
+    private static let dateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_GB")
+        formatter.dateFormat = "EEE d MMM"
+        return formatter
+    }()
+
     private static let timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm"
@@ -539,6 +553,9 @@ enum Format {
 
     /// "Wed 4 Nov, 09:55"
     static func dateTime(_ date: Date) -> String { dateTimeFormatter.string(from: date) }
+
+    /// "Wed 4 Nov"
+    static func date(_ date: Date) -> String { dateFormatter.string(from: date) }
 
     /// "today 07:41", or the full date for any other day.
     static func relativeDateTime(_ date: Date, now: Date = .now) -> String {

@@ -314,9 +314,9 @@ private struct AppRow: View {
             case .waitingForPhone:
                 Text("Waiting for phone").foregroundStyle(.secondary)
             case .idle:
-                if let expiry = app.expiresAt {
+                if let validity = app.validity {
                     TimelineView(.everyMinute) { context in
-                        expiryLine(expiry, now: context.date)
+                        validityLine(validity, now: context.date)
                     }
                 } else {
                     Text("Never deployed").foregroundStyle(.secondary)
@@ -328,12 +328,15 @@ private struct AppRow: View {
         .lineLimit(1)
     }
 
-    private func expiryLine(_ expiry: Date, now: Date) -> some View {
+    private func validityLine(_ validity: DateInterval, now: Date) -> some View {
+        let expiry = validity.end
         let color: Color = app.skipped ? .secondary
             : expiry <= now ? .red
             : thresholdDays.map { Policy.needsDeploy(expiresAt: expiry, now: now, thresholdDays: $0) } == true ? .orange
             : .secondary
         return HStack(spacing: 4) {
+            Text(Format.date(validity.start))
+            Text("→")
             Text(Format.dateTime(expiry))
             Text("·")
             Text(Policy.remainingText(until: expiry, now: now))
