@@ -393,6 +393,7 @@ final class AppModel {
         transition(.deployFinished(appID: id))
         reload()
         save()
+        if succeeded { Task { await refreshOnPhone(id) } }
 
         let took = Policy.durationText(seconds: Int(Date.now.timeIntervalSince(startedAt)))
         let icon = self.index(of: id).flatMap { apps[$0].iconURL }
