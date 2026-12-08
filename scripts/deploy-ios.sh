@@ -134,6 +134,13 @@ DERIVED_DATA="$REPO_ROOT/build/DerivedData-device"
 DEFAULT_DEVICE_NAME="$(jq -r '.device.name' "$CONFIG")"
 DEFAULT_DEVICE_UDID="$(jq -r '.device.udid' "$CONFIG")"
 
+# An XcodeGen project is generated, not committed, so it goes stale whenever project.yml changes.
+XCODEGEN_SPEC="$(dirname "$PROJECT")/project.yml"
+if [[ -f "$XCODEGEN_SPEC" ]]; then
+    command -v xcodegen >/dev/null || die "xcodegen not on PATH, needed for $XCODEGEN_SPEC"
+    (cd "$(dirname "$XCODEGEN_SPEC")" && xcodegen generate --quiet) >>"$LOG_FILE" 2>&1 \
+        || die "xcodegen generate failed for $XCODEGEN_SPEC"
+fi
 [[ -d "$PROJECT" ]] || die "Xcode project not found at $PROJECT"
 
 # ---------------------------------------------------------------------------- session
