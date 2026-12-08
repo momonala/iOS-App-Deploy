@@ -36,6 +36,8 @@ Each app in `config.json` needs `id`, `name`, `repo`, `project`, `scheme` and `b
 
 For a test runner, `bundleId` is the installed one, which ends in `.xctrunner`.
 
+If a `project.yml` sits next to `project`, the script runs `xcodegen generate` before every build, so version bumps and Info.plist keys in the spec always reach the phone.
+
 ## When it deploys
 
 - **Triggers:** app launch, wake from sleep, screen unlock, an hourly timer, and the refresh button. **Deploy All** skips the threshold and redeploys every app not skipped. Wake and unlock wait a few seconds first so Wi-Fi can reconnect.
