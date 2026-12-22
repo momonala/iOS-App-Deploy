@@ -341,8 +341,8 @@ fi
 if [[ "$CERTS" == true ]]; then
     step "Checking certificate expiry"
     # The app bundle's own profile is the one now on the phone, so its date is the one to record.
-    detail "cert-exp --profile embedded.mobileprovision"
-    cert_exp --profile "$APP_PATH/embedded.mobileprovision"
+    detail "cert-exp --profile embedded.mobileprovision --bundle-id $BUNDLE_ID"
+    cert_exp --profile "$APP_PATH/embedded.mobileprovision" --bundle-id "$BUNDLE_ID"
 fi
 
 printf '\n%s%sDone.%s %sconfig=%s  device=%s  log=%s%s\n\n' \
