@@ -23,11 +23,21 @@ public enum Policy {
         return !calendar.isDate(lastSuccess, inSameDayAs: now)
     }
 
-    /// "4d 23h 12m", or "Expired" once the date has passed.
+    /// "4d", "3h" or "12m" (rounded down), or "Expired" once the date has passed.
     public static func remainingText(until date: Date, now: Date) -> String {
         let seconds = Int(date.timeIntervalSince(now))
         guard seconds > 0 else { return "Expired" }
-        return "\(seconds / 86400)d \(seconds % 86400 / 3600)h \(seconds % 3600 / 60)m"
+        return unitText(seconds: seconds)
+    }
+
+    /// "4d ago", "3h ago" or "12m ago" (rounded down).
+    public static func agoText(since date: Date, now: Date) -> String {
+        "\(unitText(seconds: max(0, Int(now.timeIntervalSince(date))))) ago"
+    }
+
+    private static func unitText(seconds: Int) -> String {
+        if seconds >= 86400 { return "\(seconds / 86400)d" }
+        return seconds >= 3600 ? "\(seconds / 3600)h" : "\(seconds / 60)m"
     }
 
     /// "1m 52s" or "48s".

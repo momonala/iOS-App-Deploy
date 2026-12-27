@@ -240,6 +240,13 @@ if [[ "$CLEAN" == true ]]; then
     rm -rf "$DERIVED_DATA"
 fi
 
+# Read before the build, so a commit made while it runs is not recorded as installed.
+SOURCE_COMMIT="$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+SOURCE_SUBJECT="$(git -C "$REPO_ROOT" log -1 --format=%s 2>/dev/null || echo unknown)"
+SOURCE_BRANCH="$(git -C "$REPO_ROOT" branch --show-current 2>/dev/null || echo unknown)"
+SOURCE_DIRTY=false
+[[ -n "$(git -C "$REPO_ROOT" status --porcelain 2>/dev/null)" ]] && SOURCE_DIRTY=true
+
 # 'generic/platform=iOS' rather than 'id=<udid>': the id form makes xcodebuild wait on device
 # preparation and it times out on a locked phone, even when install would have worked fine.
 BUILD_NUMBER="$(git -C "$REPO_ROOT" rev-list --count HEAD 2>/dev/null || echo 1)"
@@ -302,14 +309,12 @@ retry() {
 record_install() {
     mkdir -p "$INSTALLED_DIR"
     cp "$APP_PATH/embedded.mobileprovision" "$INSTALLED_DIR/$BUNDLE_ID.mobileprovision"
-    local dirty=false
-    [[ -n "$(git -C "$REPO_ROOT" status --porcelain 2>/dev/null)" ]] && dirty=true
     jq -n \
         --arg installedAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-        --arg commit "$(git -C "$REPO_ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)" \
-        --arg subject "$(git -C "$REPO_ROOT" log -1 --format=%s 2>/dev/null || echo unknown)" \
-        --arg branch "$(git -C "$REPO_ROOT" branch --show-current 2>/dev/null || echo unknown)" \
-        --argjson dirty "$dirty" \
+        --arg commit "$SOURCE_COMMIT" \
+        --arg subject "$SOURCE_SUBJECT" \
+        --arg branch "$SOURCE_BRANCH" \
+        --argjson dirty "$SOURCE_DIRTY" \
         --arg device "$DEVICE_NAME" \
         --arg configuration "$CONFIGURATION" \
         --arg version "$(plutil -extract CFBundleShortVersionString raw "$APP_PATH/Info.plist" 2>/dev/null || echo "?")" \

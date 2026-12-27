@@ -33,6 +33,7 @@ struct AppStatus: Identifiable {
     var config: Config.App
     var profile: ProvisioningProfile?
     var record: InstallRecord?
+    var pending: PendingChanges?
     var phoneProfile: InstalledProfile?
     var extensionProfiles: [InstalledProfile] = []
     var crashes: [CrashReport] = []
@@ -174,14 +175,15 @@ final class AppModel {
             var status = previous[app.id] ?? AppStatus(config: app)
             status.config = app
             status.record = try? InstallRecord.load(from: InstalledFiles.recordURL(bundleId: app.bundleId))
+            if status.record?.commit != previous[app.id]?.record?.commit { status.pending = nil }
             status.profile = (try? ProvisioningProfile(contentsOf: InstalledFiles.profileURL(bundleId: app.bundleId)))
                 ?? (try? ProvisioningProfile(contentsOf: app.builtAppURL.appending(path: "embedded.mobileprovision")))
             let executables = Set(Paths.executables(for: app))
-            status.phoneProfile = state.installedProfiles?.value.newest(for: app.bundleId)
+            status.phoneProfile = state.installedProfiles?.value.newest(for: app.bundleId, signedWith: status.profile?.uuid)
             status.extensionProfiles = state.installedProfiles?.value.newestExtensions(of: app.bundleId) ?? []
             status.crashes = state.crashes?.value.filter { executables.contains($0.process) } ?? []
             status.iconURL = Paths.icon(for: app)
-            if status.icon == nil { status.icon = status.iconURL.flatMap(NSImage.init(contentsOf:)) }
+            status.icon = status.iconURL.flatMap(NSImage.init(contentsOf:)) ?? status.icon
 
             let saved = state.apps[app.id] ?? RunState()
             status.lastLog = saved.lastLog.map { URL(fileURLWithPath: $0) }
@@ -194,8 +196,22 @@ final class AppModel {
     func refreshForDisplay() {
         reload()
         launchAtLogin = SMAppService.mainApp.status == .enabled
+        Task { await refreshPendingChanges() }
         guard !run.isChecking else { return }
         Task { await refreshPhone() }
+    }
+
+    func refreshPendingChanges() async {
+        await withTaskGroup(of: Void.self) { group in
+            for app in apps { group.addTask { await self.refreshPendingChanges(app.id) } }
+        }
+    }
+
+    private func refreshPendingChanges(_ id: String) async {
+        guard let app = index(of: id).map({ apps[$0] }), let commit = app.record?.commit else { return }
+        let pending = await SourceRepo(url: app.config.repoURL).pendingChanges(since: commit)
+        guard let index = index(of: id), apps[index].record?.commit == commit else { return }
+        apps[index].pending = pending
     }
 
     func refreshPhone() async {
@@ -393,7 +409,10 @@ final class AppModel {
         transition(.deployFinished(appID: id))
         reload()
         save()
-        if succeeded { Task { await refreshOnPhone(id) } }
+        if succeeded {
+            Task { await refreshOnPhone(id) }
+            Task { await refreshPendingChanges(id) }
+        }
 
         let took = Policy.durationText(seconds: Int(Date.now.timeIntervalSince(startedAt)))
         let icon = self.index(of: id).flatMap { apps[$0].iconURL }
@@ -539,10 +558,10 @@ enum Format {
         return formatter
     }()
 
-    private static let dateFormatter: DateFormatter = {
+    private static let shortDateTimeFormatter: DateFormatter = {
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_GB")
-        formatter.dateFormat = "EEE d MMM"
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "dd MMM. yy HH:mm"
         return formatter
     }()
 
@@ -555,8 +574,8 @@ enum Format {
     /// "Wed 4 Nov, 09:55"
     static func dateTime(_ date: Date) -> String { dateTimeFormatter.string(from: date) }
 
-    /// "Wed 4 Nov"
-    static func date(_ date: Date) -> String { dateFormatter.string(from: date) }
+    /// "04 Nov. 26 09:55"
+    static func shortDateTime(_ date: Date) -> String { shortDateTimeFormatter.string(from: date) }
 
     /// "today 07:41", or the full date for any other day.
     static func relativeDateTime(_ date: Date, now: Date = .now) -> String {

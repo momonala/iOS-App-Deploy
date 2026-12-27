@@ -7,6 +7,8 @@ private enum Metrics {
     static let rowRadius: CGFloat = 6
     static let iconSize: CGFloat = 28
     static let iconRadius: CGFloat = 7
+    static let appIconSize: CGFloat = 46
+    static let appIconRadius: CGFloat = 11
     static let columnGap: CGFloat = 12
     static let small: CGFloat = 11
     static let mono: CGFloat = 10.5
@@ -274,11 +276,20 @@ private struct AppRow: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
+    private var isDeploying: Bool {
+        if case .deploying = app.phase { true } else { false }
+    }
+
     private var content: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(app.config.name).fontWeight(.medium).lineLimit(1)
                 Spacer(minLength: 6)
+                if let pending = app.pending, !isDeploying {
+                    StatusLabel(text: pending.summary, color: .blue)
+                        .monospacedDigit()
+                        .fixedSize()
+                }
                 if let version = app.record?.version {
                     Text(version)
                         .font(.system(size: Metrics.small))
@@ -334,14 +345,25 @@ private struct AppRow: View {
             : expiry <= now ? .red
             : thresholdDays.map { Policy.needsDeploy(expiresAt: expiry, now: now, thresholdDays: $0) } == true ? .orange
             : .secondary
-        return HStack(spacing: 4) {
-            Text(Format.date(validity.start))
-            Text("→")
-            Text(Format.dateTime(expiry))
-            Text("·")
-            Text(Policy.remainingText(until: expiry, now: now))
+        let deployed = max(app.record?.installedAt ?? validity.start, validity.start)
+        return Grid(alignment: .leading, horizontalSpacing: 4, verticalSpacing: 2) {
+            GridRow {
+                Text("Installed")
+                Text(Format.shortDateTime(deployed))
+                Text("·")
+                Text(Policy.agoText(since: deployed, now: now))
+            }
+            .foregroundStyle(.secondary)
+            GridRow {
+                Text(expiry <= now ? "Expired" : "Expires")
+                Text(Format.shortDateTime(expiry))
+                if expiry > now {
+                    Text("·")
+                    Text("in \(Policy.remainingText(until: expiry, now: now))")
+                }
+            }
+            .foregroundStyle(color)
         }
-        .foregroundStyle(color)
     }
 }
 
@@ -370,8 +392,8 @@ private struct AppIcon: View {
                 Image(systemName: "app.dashed").resizable().foregroundStyle(.tertiary)
             }
         }
-        .frame(width: Metrics.iconSize, height: Metrics.iconSize)
-        .clipShape(RoundedRectangle(cornerRadius: Metrics.iconRadius, style: .continuous))
+        .frame(width: Metrics.appIconSize, height: Metrics.appIconSize)
+        .clipShape(RoundedRectangle(cornerRadius: Metrics.appIconRadius, style: .continuous))
     }
 }
 
@@ -384,6 +406,24 @@ private struct AppDetail: View {
             Grid(alignment: .leading, horizontalSpacing: Metrics.columnGap, verticalSpacing: 3) {
                 if case .failed(let message, _) = app.phase {
                     DetailRow("Error") { Text(message).foregroundStyle(.red) }
+                }
+                if let record = app.record {
+                    DetailRow("Last deploy") {
+                        TimelineView(.everyMinute) { context in
+                            Text("\(Format.dateTime(record.installedAt)) · \(Policy.agoText(since: record.installedAt, now: context.date))")
+                        }
+                    }
+                    DetailRow("Source", nested: true) {
+                        HStack(spacing: 0) {
+                            MonoText(record.commit)
+                            Text(" on \(record.branch), \(record.dirty ? "uncommitted changes" : "clean")")
+                        }
+                    }
+                    if let subject = record.subject {
+                        DetailRow("Commit", nested: true) { Text(subject).lineLimit(1).help(subject) }
+                    }
+                } else {
+                    DetailRow("Last deploy") { Text("Not recorded yet").foregroundStyle(.secondary) }
                 }
                 DetailRow("Bundle ID") { MonoText(app.config.bundleId) }
                 if let profile = app.profile {
@@ -401,21 +441,11 @@ private struct AppDetail: View {
                         }
                     }
                 }
-                if let record = app.record {
-                    DetailRow("Last deploy") {
-                        Text("\(Format.dateTime(record.installedAt)) · \(Policy.durationText(seconds: record.durationSeconds))")
+                if let pending = app.pending {
+                    DetailRow("Not deployed") { Text(pending.detail) }
+                    DetailRow("Latest", nested: true) {
+                        Text(pending.latestSubject).lineLimit(1).help(pending.latestSubject)
                     }
-                    DetailRow("Source", nested: true) {
-                        HStack(spacing: 0) {
-                            MonoText(record.commit)
-                            Text(" on \(record.branch), \(record.dirty ? "uncommitted changes" : "clean")")
-                        }
-                    }
-                    if let subject = record.subject {
-                        DetailRow("Commit", nested: true) { Text(subject).lineLimit(1).help(subject) }
-                    }
-                } else {
-                    DetailRow("Last deploy") { Text("Not recorded yet").foregroundStyle(.secondary) }
                 }
                 DetailRow("Installed") { Text(installedText) }
                 if let crashes = model.crashes {

@@ -50,8 +50,14 @@ func deploysAtOrUnderTheThreshold(daysLeft: Double, expected: Bool) {
 }
 
 @Test func remainingAndDurationText() {
-    #expect(Policy.remainingText(until: now + 4 * day + 23 * 3600 + 12 * 60 + 59, now: now) == "4d 23h 12m")
+    #expect(Policy.remainingText(until: now + 4 * day + 23 * 3600 + 12 * 60 + 59, now: now) == "4d")
+    #expect(Policy.remainingText(until: now + day - 1, now: now) == "23h")
+    #expect(Policy.remainingText(until: now + 3599, now: now) == "59m")
     #expect(Policy.remainingText(until: now - 1, now: now) == "Expired")
+    #expect(Policy.agoText(since: now - 5 * 60 - 59, now: now) == "5m ago")
+    #expect(Policy.agoText(since: now - 3 * 3600, now: now) == "3h ago")
+    #expect(Policy.agoText(since: now - 2 * day, now: now) == "2d ago")
+    #expect(Policy.agoText(since: now + 30, now: now) == "0m ago")
     #expect(Policy.durationText(seconds: 112) == "1m 52s")
     #expect(Policy.durationText(seconds: 48) == "48s")
 }
@@ -139,12 +145,15 @@ func deploysAtOrUnderTheThreshold(daysLeft: Double, expected: Bool) {
         entry("mnalavadi.Trace", "old", "2026-10-28T08:55:25", "2026-11-04T08:55:25"),
         entry("mnalavadi.Trace", "new", "2026-10-30T10:10:57", "2026-11-06T10:10:57"),
         entry("mnalavadi.Trace.TraceWidgets", "widget", "2026-10-30T10:10:55", "2026-11-06T10:10:55"),
+        entry("*", "wildcard", "2026-10-31T10:00:00", "2027-10-31T10:00:00"),
     ].joined(separator: ",") + "]"
 
     let profiles = try InstalledProfile.decode(Data(json.utf8))
 
     #expect(profiles.newest(for: "mnalavadi.Trace")?.uuid == "new")
     #expect(profiles.newest(for: "mnalavadi.Trace")?.expirationDate == ISO8601DateFormatter().date(from: "2026-11-06T10:10:57Z"))
+    #expect(profiles.newest(for: "mnalavadi.Other") == nil)
+    #expect(profiles.newest(for: "mnalavadi.Other", signedWith: "WILDCARD")?.uuid == "wildcard")
     #expect(profiles.newestExtensions(of: "mnalavadi.Trace").map(\.uuid) == ["widget"])
 }
 
@@ -380,4 +389,16 @@ func wiFiSyncIsVisibleOnlyWhenBothReadsSucceed(battery: Bool, profiles: Bool, ex
     #expect(WiFiSync.visible.problem == nil)
     #expect(WiFiSync.notVisible.problem == "Not visible to Wi-Fi sync right now")
     #expect(WiFiSync.missingTool.problem == "Needs pymobiledevice3: uv tool install pymobiledevice3")
+}
+
+@Test(arguments: [
+    (PendingChanges.Size.commits(1, files: 1), "1 new commit", "1 new commit · 1 file"),
+    (.commits(3, files: 7), "3 new commits", "3 new commits · 7 files"),
+    (.rewritten(files: 7), "7 files changed", "7 files changed"),
+    (.unknown, "Changed", "Changed"),
+])
+func pendingChangesText(size: PendingChanges.Size, summary: String, detail: String) {
+    let pending = PendingChanges(size: size, latestSubject: "feat: x")
+    #expect(pending.summary == summary)
+    #expect(pending.detail == detail)
 }

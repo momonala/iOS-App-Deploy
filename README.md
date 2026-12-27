@@ -46,6 +46,16 @@ If a `project.yml` sits next to `project`, the script runs `xcodegen generate` b
 - **Threshold:** an app redeploys when its profile has `thresholdDays` (in `config.json`) or fewer days left. The threshold is also the longest stretch without opening the Mac that I can survive.
 - **All at once:** a check or Deploy All starts every due app's deploy together, always with `--no-launch`, so the app never pops open on the phone. Each deploy clears only its own app's profiles (`cert-exp clear --bundle-id`), so they don't delete each other's.
 
+## Undeployed changes
+
+A blue dot next to an app's version means the repo's `HEAD` differs from what's on the phone. It's checked each time the
+popover opens and after each deploy, using local git only, and it never triggers a deploy.
+
+- It reads "3 new commits" normally, "7 files changed" when history was rewritten since the deploy (so a commit count would
+  be wrong), or "Changed" when git no longer has the installed commit.
+- Contents are compared, not hashes, so a rewrite that changes no files shows nothing.
+- Uncommitted changes don't count. A commit that only touches docs does.
+
 ## Where the expiry date comes from
 
 After every successful install, `deploy-ios.sh` copies the built app's `embedded.mobileprovision` and writes a small JSON record (commit and its subject line, branch, version, build, duration) to `~/Library/Application Support/Redeploy/installed/<bundle id>.*`. That's what's actually on the phone, and terminal deploys write it too. The version next to each app name comes from this record.
@@ -54,7 +64,7 @@ The script sets the build number (`CFBundleVersion`) to the repo's commit count,
 
 Xcode's profile folder can't be used for this: each deploy's `cert-exp clear` wipes it, so it only ever holds the last-deployed app's profile.
 
-The phone's own profile list (`pymobiledevice3 provision list`) is the second source. The app uses whichever expires later, so a deploy straight from Xcode counts too, and a phone reading from before the last deploy doesn't drag the date back. iOS keeps superseded profiles until they expire, so only the newest per bundle ID counts. App extensions (Trace's widget) have their own profiles and show nested under the app.
+The phone's own profile list (`pymobiledevice3 provision list`) is the second source. The app uses whichever expires later, so a deploy straight from Xcode counts too, and a phone reading from before the last deploy doesn't drag the date back. iOS keeps superseded profiles until they expire, so only the newest per bundle ID counts. A wildcard (`*`) profile counts only for an app whose last build was signed with it. App extensions (Trace's widget) have their own profiles and show nested under the app.
 
 ## Phone details
 

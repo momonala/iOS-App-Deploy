@@ -53,8 +53,9 @@ public struct InstalledProfile: Codable, Sendable, Equatable {
 
 extension [InstalledProfile] {
     /// iOS keeps superseded profiles until they expire, so only the newest per bundle ID counts.
-    public func newest(for bundleId: String) -> InstalledProfile? {
-        filter { $0.bundleId == bundleId }.max { $0.creationDate < $1.creationDate }
+    public func newest(for bundleId: String, signedWith uuid: String? = nil) -> InstalledProfile? {
+        filter { $0.bundleId == bundleId || $0.uuid.caseInsensitiveCompare(uuid ?? "") == .orderedSame }
+            .max { $0.creationDate < $1.creationDate }
     }
 
     /// The newest profile of each app extension under `bundleId`, by bundle ID.
