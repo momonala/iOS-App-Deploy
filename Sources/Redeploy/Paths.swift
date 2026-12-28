@@ -43,3 +43,13 @@ enum Paths {
         return [executable(app.builtAppURL) ?? app.scheme] + plugins.compactMap(executable)
     }
 }
+
+/// Written into Info.plist by build.sh.
+enum BuildInfo {
+    static let version = info("CFBundleShortVersionString")
+    static let commit = info("RedeployCommit")
+
+    private static func info(_ key: String) -> String {
+        Bundle.main.object(forInfoDictionaryKey: key) as? String ?? "?"
+    }
+}

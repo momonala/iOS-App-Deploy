@@ -10,6 +10,7 @@ CONFIG="${REDEPLOY_CONFIG:-$REDEPLOY_ROOT/config.json}"
 INSTALLED_DIR="$HOME/Library/Application Support/Redeploy/installed"
 # `cert-exp` is a zsh alias, so a non-interactive script has to call the project behind it.
 CERT_EXP_PROJECT="$HOME/code/projects/certificate-expiration"
+API_KEY_KEYCHAIN_SERVICE="app-store-connect-key"
 
 CONFIGURATION="Release"
 DEVICE_QUERY=""
@@ -64,10 +65,11 @@ ${BOLD}options${RESET}
   -h, --help                 show this help
 
 ${BOLD}steps${RESET}
-  find the device, clear provisioning profiles, build, install, launch, check certificate expiry
+  find the device, clear expiring provisioning profiles, build, install, launch, check certificate expiry
 
-Clearing profiles and the expiry check shell out to cert-exp: this app's profiles are cleared
-before the build so Xcode fetches fresh ones, then the new expiry dates are recorded afterwards.
+Clearing profiles and the expiry check shell out to cert-exp: this app's profiles with thresholdDays
+(in config.json) or fewer left are cleared before the build so Xcode fetches fresh ones, then the
+expiry dates are recorded afterwards.
 Either failing aborts the deploy. A successful install is recorded in $INSTALLED_DIR,
 which is where the iOS App Deploy menu bar app reads expiry dates from.
 
@@ -80,7 +82,7 @@ EOF
     exit 0
 }
 
-# cert-exp with no subcommand reports expiry dates; `clear` empties the profiles directory.
+# cert-exp with no subcommand reports expiry dates; `clear` removes profiles.
 # Any failure aborts the deploy — a silently skipped clear means building against a stale profile,
 # and a silently skipped report means no expiry warning lands in the calendar. Use --no-certs to opt
 # out deliberately.
@@ -131,8 +133,13 @@ while IFS= read -r setting; do
     [[ -n "$setting" ]] && EXTRA_SETTINGS+=("$setting")
 done < <(jq -r --arg id "$APP_ID" '.apps[] | select(.id == $id) | .buildSettings // {} | to_entries[] | "\(.key)=\(.value)"' "$CONFIG")
 DERIVED_DATA="$REPO_ROOT/build/DerivedData-device"
+THRESHOLD_DAYS="$(jq -er '.thresholdDays' "$CONFIG")" || die "no thresholdDays in $CONFIG"
 DEFAULT_DEVICE_NAME="$(jq -r '.device.name' "$CONFIG")"
 DEFAULT_DEVICE_UDID="$(jq -r '.device.udid' "$CONFIG")"
+API_KEY_ID="$(jq -r '.appStoreConnect.keyId // empty' "$CONFIG")"
+API_ISSUER_ID="$(jq -r '.appStoreConnect.issuerId // empty' "$CONFIG")"
+[[ -n "$API_KEY_ID" && -n "$API_ISSUER_ID" ]] || [[ -z "$API_KEY_ID$API_ISSUER_ID" ]] \
+    || die "appStoreConnect in $CONFIG needs both keyId and issuerId"
 
 # An XcodeGen project is generated, not committed, so it goes stale whenever project.yml changes.
 XCODEGEN_SPEC="$(dirname "$PROJECT")/project.yml"
@@ -223,14 +230,30 @@ detail "took $(elapsed "$device_start")"
 # ---------------------------------------------------------------------------- profiles
 
 if [[ "$CERTS" == true ]]; then
-    step "Clearing provisioning profiles"
-    # Cleared before the build so -allowProvisioningUpdates fetches a fresh profile rather than
-    # reusing a stale one that is about to expire. Only this app's, so other deploys can run alongside.
-    detail "cert-exp clear --bundle-id $BUNDLE_ID"
-    cert_exp clear --bundle-id "$BUNDLE_ID"
+    step "Clearing expiring provisioning profiles"
+    # Xcode reuses a profile until it expires, so one that is about to has to be removed to be renewed.
+    # Only this app's, so other deploys can run alongside.
+    detail "cert-exp clear --bundle-id $BUNDLE_ID --expiring-within $THRESHOLD_DAYS"
+    cert_exp clear --bundle-id "$BUNDLE_ID" --expiring-within "$THRESHOLD_DAYS"
 fi
 
 # ---------------------------------------------------------------------------- build
+
+# xcodebuild only takes the App Store Connect key as a file, so it leaves the Keychain for the length
+# of the build.
+AUTH_ARGS=()
+API_KEY_DIR=""
+remove_api_key() { [[ -z "$API_KEY_DIR" ]] || rm -rf "$API_KEY_DIR"; }
+trap remove_api_key EXIT
+
+write_api_key() {
+    API_KEY_DIR="$(mktemp -d -t ios-deploy-key)"
+    local key_path="$API_KEY_DIR/AuthKey_$API_KEY_ID.p8"
+    (umask 077; security find-generic-password -s "$API_KEY_KEYCHAIN_SERVICE" -w 2>>"$LOG_FILE" | base64 -D >"$key_path") \
+        || die "could not read '$API_KEY_KEYCHAIN_SERVICE' from the Keychain"
+    grep -q "BEGIN PRIVATE KEY" "$key_path" || die "'$API_KEY_KEYCHAIN_SERVICE' in the Keychain is not a base64-encoded .p8 key"
+    AUTH_ARGS=(-authenticationKeyPath "$key_path" -authenticationKeyID "$API_KEY_ID" -authenticationKeyIssuerID "$API_ISSUER_ID")
+}
 
 step "Building"
 build_start=$(now)
@@ -250,6 +273,12 @@ SOURCE_DIRTY=false
 # 'generic/platform=iOS' rather than 'id=<udid>': the id form makes xcodebuild wait on device
 # preparation and it times out on a locked phone, even when install would have worked fine.
 BUILD_NUMBER="$(git -C "$REPO_ROOT" rev-list --count HEAD 2>/dev/null || echo 1)"
+if [[ -n "$API_KEY_ID" ]]; then
+    write_api_key
+    detail "Apple account: App Store Connect key $API_KEY_ID"
+else
+    detail "Apple account: Xcode's login"
+fi
 info "xcodebuild $BUILD_ACTION $SCHEME ($CONFIGURATION) build $BUILD_NUMBER for generic/platform=iOS"
 if ! "$XCODEBUILD" \
         -project "$PROJECT" \
@@ -258,6 +287,7 @@ if ! "$XCODEBUILD" \
         -destination 'generic/platform=iOS' \
         -derivedDataPath "$DERIVED_DATA" \
         -allowProvisioningUpdates \
+        ${AUTH_ARGS[@]+"${AUTH_ARGS[@]}"} \
         CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
         ${EXTRA_SETTINGS[@]+"${EXTRA_SETTINGS[@]}"} \
         "$BUILD_ACTION" >>"$LOG_FILE" 2>&1; then
@@ -275,6 +305,7 @@ if ! "$XCODEBUILD" \
     fi
     die "build failed"
 fi
+remove_api_key
 
 APP_PATH="$DERIVED_DATA/Build/Products/$CONFIGURATION-iphoneos/$PRODUCT.app"
 [[ -d "$APP_PATH" ]] || die "build succeeded but $APP_PATH is missing"

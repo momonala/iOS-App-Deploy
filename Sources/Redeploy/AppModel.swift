@@ -66,7 +66,8 @@ final class AppModel {
     private(set) var configError: String?
     private(set) var phone: Phone = .checking(lastKnown: nil)
     private(set) var apps: [AppStatus] = []
-    private(set) var run: Run = .idle
+    private(set) var deploying: Set<String> = []
+    private(set) var isRefreshing = false
     private(set) var state: PersistedState
     private(set) var launchAtLogin = false
     private(set) var phoneDetails: PhoneDetails?
@@ -77,9 +78,6 @@ final class AppModel {
 
     @ObservationIgnored private let store: StateStore
     @ObservationIgnored private let notifier: Notifier
-    @ObservationIgnored private var observers: [(NotificationCenter, NSObjectProtocol)] = []
-    @ObservationIgnored private var timer: Timer?
-    @ObservationIgnored private var pendingCheck: Task<Void, Never>?
     @ObservationIgnored private var crashList: SourceState<Void> = .idle(())
     @ObservationIgnored private let logger = Logger(subsystem: "mnalavadi.Redeploy", category: "model")
 
@@ -94,19 +92,14 @@ final class AppModel {
     var battery: BatterySnapshot? { state.battery }
     var installedProfiles: Reading<[InstalledProfile]>? { state.installedProfiles }
     var crashes: Reading<[CrashReport]>? { state.crashes }
-    var nextRedeployDue: Date? {
-        let active = activeApps
-        guard let days = thresholdDays, !active.isEmpty else { return nil }
-        return active.map { Policy.deployDueAt(expiresAt: $0.expiresAt, thresholdDays: days) ?? .distantPast }.min()
-    }
     var activeApps: [AppStatus] { apps.filter { !$0.skipped } }
     var failedCount: Int { activeApps.filter { if case .failed = $0.phase { true } else { false } }.count }
 
     var menuBarSymbol: String {
-        if run.isDeploying { return "iphone.and.arrow.forward" }
+        if !deploying.isEmpty { return "iphone.and.arrow.forward" }
         let attention = configError != nil || activeApps.contains { app in
             switch app.phase {
-            case .failed, .waitingForPhone: true
+            case .failed: true
             default: Policy.isUrgent(expiresAt: app.expiresAt, now: .now)
             }
         }
@@ -120,44 +113,7 @@ final class AppModel {
         notifier.onOpenLog = { NSWorkspace.shared.open($0) }
         notifier.setUp()
         registerLoginItemOnFirstRun()
-        reload()
-
-        // Wi-Fi is often still reconnecting right after wake or unlock, so give it a moment.
-        observe(NSWorkspace.shared.notificationCenter, NSWorkspace.didWakeNotification, delay: .seconds(30))
-        observe(DistributedNotificationCenter.default(), .init("com.apple.screenIsUnlocked"), delay: .seconds(15))
-        // A Mac that stays unlocked across midnight never fires either event.
-        timer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.scheduleAutomaticCheck(after: .zero) }
-        }
-        scheduleAutomaticCheck(after: .seconds(5))
-    }
-
-    func stop() {
-        for (center, token) in observers { center.removeObserver(token) }
-        observers.removeAll()
-        timer?.invalidate()
-        pendingCheck?.cancel()
-    }
-
-    private func observe(_ center: NotificationCenter, _ name: Notification.Name, delay: Duration) {
-        let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.scheduleAutomaticCheck(after: delay) }
-        }
-        observers.append((center, token))
-    }
-
-    /// Never cancels a check that is already running: cancelling its task would end the output
-    /// stream, and that terminates the deploy script mid-install.
-    private func scheduleAutomaticCheck(after delay: Duration) {
-        guard run.applying(.check) != nil else { return }
-        pendingCheck?.cancel()
-        pendingCheck = Task { [weak self] in
-            try? await Task.sleep(for: delay)
-            guard !Task.isCancelled, let self,
-                  Policy.automaticCheckDue(lastSuccess: state.lastSuccessfulCheck, now: .now)
-            else { return }
-            await check()
-        }
+        Task { await refresh() }
     }
 
     // MARK: - Reading state
@@ -188,7 +144,7 @@ final class AppModel {
             let saved = state.apps[app.id] ?? RunState()
             status.lastLog = saved.lastLog.map { URL(fileURLWithPath: $0) }
             status.skipped = saved.skipped
-            status.phase = status.phase.merging(persisted: saved.health.failure)
+            status.phase = status.phase.merging(persisted: saved.failure, installedAt: status.record?.installedAt)
             return status
         }
     }
@@ -197,8 +153,21 @@ final class AppModel {
         reload()
         launchAtLogin = SMAppService.mainApp.status == .enabled
         Task { await refreshPendingChanges() }
-        guard !run.isChecking else { return }
+        guard !isRefreshing else { return }
         Task { await refreshPhone() }
+    }
+
+    func refresh() async {
+        guard !isRefreshing else { return }
+        isRefreshing = true
+        defer { isRefreshing = false }
+
+        reload()
+        await refreshPhone()
+        await refreshWiFiSync()
+        await refreshCrashes()
+        state.lastRefresh = .now
+        save()
     }
 
     func refreshPendingChanges() async {
@@ -304,69 +273,18 @@ final class AppModel {
         return status == 0 ? try? Data(contentsOf: json) : nil
     }
 
-    // MARK: - Checking and deploying
-
-    func check() async {
-        guard transition(.check) else { return }
-        defer { transition(.batchFinished) }
-
-        reload()
-        guard let config else { return }
-        for index in apps.indices where apps[index].phase == .waitingForPhone { apps[index].phase = .idle }
-        await refreshPhone()
-        await refreshWiFiSync()
-        await refreshCrashes()
-
-        let due = activeApps.filter {
-            Policy.needsDeploy(expiresAt: $0.expiresAt, now: .now, thresholdDays: config.thresholdDays)
-        }
-        var allSucceeded = true
-        if phone.isConnected {
-            allSucceeded = await deployTogether(due.map(\.id))
-        } else {
-            for app in due {
-                setPhase(app.id, .waitingForPhone)
-                if record(.phoneUnreachable, for: app.id) {
-                    postFailure(
-                        app.id,
-                        title: "\(app.config.name) needs a redeploy",
-                        body: "\(config.device.name) is not reachable. Retrying at next unlock.",
-                        log: nil
-                    )
-                }
-                allSucceeded = false
-            }
-        }
-
-        notifyUrgent()
-        state.lastCheck = .now
-        if allSucceeded { state.lastSuccessfulCheck = .now }
-        save()
-    }
+    // MARK: - Deploying
 
     func deployAll() async {
-        guard transition(.deployAll) else { return }
-        defer { transition(.batchFinished) }
-
+        guard deploying.isEmpty else { return }
         reload()
-        let allSucceeded = await deployTogether(activeApps.map(\.id))
-        state.lastCheck = .now
-        if allSucceeded { state.lastSuccessfulCheck = .now }
-        save()
-    }
-
-    private func deployTogether(_ ids: [String]) async -> Bool {
-        await withTaskGroup(of: Bool.self) { group in
-            for id in ids { group.addTask { await self.deploy(id) } }
-            var allSucceeded = true
-            for await succeeded in group { allSucceeded = allSucceeded && succeeded }
-            return allSucceeded
+        await withTaskGroup(of: Void.self) { group in
+            for app in activeApps { group.addTask { await self.deploy(app.id) } }
         }
     }
 
-    @discardableResult
-    func deploy(_ id: String) async -> Bool {
-        guard let index = index(of: id), transition(.deploy(appID: id)) else { return false }
+    func deploy(_ id: String) async {
+        guard let index = index(of: id), deploying.insert(id).inserted else { return }
         let app = apps[index].config
         let log = Paths.newLog(for: id)
         let startedAt = Date.now
@@ -401,12 +319,9 @@ final class AppModel {
 
         let succeeded = exitStatus == 0
         let failureMessage = lastError ?? "deploy-ios.sh exited with status \(exitStatus)"
-        let notifyFailure = record(
-            succeeded ? .deploySucceeded : .deployFailed(message: failureMessage, at: .now),
-            for: id
-        )
+        state.apps[id, default: RunState()].failure = succeeded ? nil : DeployFailure(message: failureMessage, at: .now)
         setPhase(id, .idle)
-        transition(.deployFinished(appID: id))
+        deploying.remove(id)
         reload()
         save()
         if succeeded {
@@ -423,40 +338,11 @@ final class AppModel {
                 body: "Good until \(expiry.map(Format.dateTime) ?? "unknown"). Took \(took).",
                 appID: id, log: log, icon: icon, isFailure: false
             )
-        } else if notifyFailure {
-            postFailure(
-                id,
-                title: "\(app.name) deploy failed",
-                body: "\(Format.sentence(failureMessage)). Retrying at next unlock.",
-                log: log
-            )
-        }
-        return succeeded
-    }
-
-    // MARK: - Notifications
-
-    private func record(_ event: AppHealth.Event, for id: String) -> Bool {
-        let current = state.apps[id]?.health ?? .healthy
-        let (health, notify) = current.applying(event)
-        if health != current { state.apps[id, default: RunState()].health = health }
-        return notify
-    }
-
-    private func postFailure(_ id: String, title: String, body: String, log: URL?) {
-        let icon = index(of: id).flatMap { apps[$0].iconURL }
-        notifier.post(title: title, body: body, appID: id, log: log, icon: icon, isFailure: true)
-    }
-
-    private func notifyUrgent() {
-        for app in activeApps {
-            guard let expiry = app.expiresAt, record(.expiryChecked(expiresAt: expiry, now: .now), for: app.id)
-            else { continue }
-            let remaining = Policy.remainingText(until: expiry, now: .now)
+        } else {
             notifier.post(
-                title: expiry <= .now ? "\(app.config.name) has expired" : "\(app.config.name) expires in \(remaining)",
-                body: "Profile ends \(Format.dateTime(expiry)) and no redeploy has succeeded yet.",
-                appID: app.id, log: app.lastLog, icon: app.iconURL, isFailure: true
+                title: "\(app.name) deploy failed",
+                body: "\(Format.sentence(failureMessage)).",
+                appID: id, log: log, icon: icon, isFailure: true
             )
         }
     }
@@ -528,13 +414,6 @@ final class AppModel {
     // MARK: - Helpers
 
     private func index(of id: String) -> Int? { apps.firstIndex { $0.id == id } }
-
-    @discardableResult
-    private func transition(_ event: Run.Event) -> Bool {
-        guard let next = run.applying(event) else { return false }
-        run = next
-        return true
-    }
 
     private func setPhase(_ id: String, _ phase: Phase) {
         guard let index = index(of: id) else { return }

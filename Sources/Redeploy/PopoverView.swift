@@ -58,16 +58,15 @@ struct PopoverView: View {
             Button(deployLabel) { Task { await model.deployAll() } }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
-                .disabled(model.run.isChecking || model.run.isDeploying || model.activeApps.isEmpty)
-                .help("Redeploy every app not skipped now, regardless of time left")
-            if model.run.isChecking {
+                .disabled(!model.deploying.isEmpty || model.activeApps.isEmpty)
+            if model.isRefreshing {
                 ProgressView().controlSize(.small).frame(width: 24, height: 24)
             } else {
-                Button { Task { await model.check() } } label: {
+                Button { Task { await model.refresh() } } label: {
                     Image(systemName: "arrow.clockwise").frame(width: 24, height: 24)
                 }
                 .buttonStyle(.borderless)
-                .help("Check now and redeploy anything close to expiring")
+                .help("Refresh")
             }
             Menu {
                 Toggle("Launch at Login", isOn: Binding(
@@ -147,12 +146,7 @@ struct PopoverView: View {
         HStack {
             Text(footerStatus)
             Spacer()
-            if let due = model.nextRedeployDue {
-                TimelineView(.everyMinute) { context in
-                    Text(due <= context.date ? "Redeploy due" : "Redeploys in \(Policy.remainingText(until: due, now: context.date))")
-                }
-                .help("At the first daily check once an app is down to \(model.thresholdDays ?? 0)d left")
-            }
+            Text("\(BuildInfo.version) · \(BuildInfo.commit)").textSelection(.enabled)
         }
         .font(.system(size: Metrics.small))
         .foregroundStyle(.secondary)
@@ -163,9 +157,9 @@ struct PopoverView: View {
     }
 
     private var footerStatus: String {
-        if model.run.isDeploying { return "Deploying…" }
-        if model.run.isChecking { return "Checking…" }
-        guard let last = model.state.lastCheck else { return "Not updated yet" }
+        if !model.deploying.isEmpty { return "Deploying…" }
+        if model.isRefreshing { return "Refreshing…" }
+        guard let last = model.state.lastRefresh else { return "Not updated yet" }
         let failed = model.failedCount
         return "Updated \(Format.relativeDateTime(last))" + (failed > 0 ? " · \(failed) failed" : "")
     }
@@ -322,8 +316,6 @@ private struct AppRow: View {
                 .foregroundStyle(.secondary)
             case .failed(_, let at):
                 Text("Failed \(Format.relativeDateTime(at))").foregroundStyle(.red)
-            case .waitingForPhone:
-                Text("Waiting for phone").foregroundStyle(.secondary)
             case .idle:
                 if let validity = app.validity {
                     TimelineView(.everyMinute) { context in
@@ -343,7 +335,7 @@ private struct AppRow: View {
         let expiry = validity.end
         let color: Color = app.skipped ? .secondary
             : expiry <= now ? .red
-            : thresholdDays.map { Policy.needsDeploy(expiresAt: expiry, now: now, thresholdDays: $0) } == true ? .orange
+            : thresholdDays.map { Policy.isExpiring(expiresAt: expiry, now: now, thresholdDays: $0) } == true ? .orange
             : .secondary
         let deployed = max(app.record?.installedAt ?? validity.start, validity.start)
         return Grid(alignment: .leading, horizontalSpacing: 4, verticalSpacing: 2) {
@@ -469,7 +461,7 @@ private struct AppDetail: View {
                 let isFailed = if case .failed = app.phase { true } else { false }
                 Button(isFailed ? "Retry" : "Deploy Now") { Task { await model.deploy(app.id) } }
                     .buttonStyle(.borderedProminent)
-                    .disabled(model.run.isDeploying)
+                    .disabled(!model.deploying.isEmpty)
                 Button("Open Log") { model.openLog(app.id) }
                     .disabled(app.lastLog == nil)
                 Button("Xcode") { model.openProject(app.id) }
