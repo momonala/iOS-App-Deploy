@@ -1,0 +1,70 @@
+import Foundation
+
+/// One deploy, saved as run.json at every step so that anyone can follow it.
+public struct DeployRun: Codable, Sendable, Equatable {
+    public enum Step: String, Codable, Sendable, CaseIterable {
+        case findPhone, build, install, launch
+
+        public var title: String {
+            switch self {
+            case .findPhone: "Finding the device"
+            case .build: "Building"
+            case .install: "Installing"
+            case .launch: "Launching"
+            }
+        }
+
+        public var number: Int { Self.allCases.firstIndex(of: self)! + 1 }
+    }
+
+    public struct Install: Codable, Sendable, Equatable {
+        public let at: Date
+        public let version: String
+        public let build: String
+        public let profile: ProvisioningProfile
+        /// Names the app and its extensions go by in crash reports.
+        public let executables: Set<String>
+        /// Why the app was installed but not launched, when a launch was asked for.
+        public let launchProblem: String?
+    }
+
+    public enum State: Codable, Sendable, Equatable {
+        case running(step: Step)
+        case installed(install: Install)
+        case failed(step: Step, at: Date, failure: DeployFailure)
+
+    }
+
+    public let app: String
+    public let startedAt: Date
+    public let source: SourceRepo.Snapshot
+    public let configuration: String
+    public let launches: Bool
+    public let log: String
+    public internal(set) var state: State
+
+    public var stepCount: Int { launches ? 4 : 3 }
+
+    public var isRunning: Bool { if case .running = state { true } else { false } }
+    public var install: Install? { if case .installed(let install) = state { install } else { nil } }
+    public var failure: DeployFailure? { if case .failed(_, _, let failure) = state { failure } else { nil } }
+
+    /// How long it took to get the app onto the phone.
+    public var duration: TimeInterval? { install?.at.timeIntervalSince(startedAt) }
+
+    public var logURL: URL { URL(fileURLWithPath: log) }
+    public var iconURL: URL { directory.appending(path: "icon.png") }
+    var directory: URL { logURL.deletingLastPathComponent() }
+}
+
+extension [DeployRun] {
+    /// The run that put the app on the phone, given the newest runs first.
+    public var lastInstalled: DeployRun? { first { $0.install != nil } }
+}
+
+/// What `ios-deploy run --json` prints when the deploy could not start, so there is no run.
+public struct NotStarted: Codable, Sendable {
+    public let failure: DeployFailure
+
+    public init(failure: DeployFailure) { self.failure = failure }
+}

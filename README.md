@@ -1,44 +1,61 @@
 # iOS-App-Deploy
 
-Builds my iOS apps and installs them on my iPhone over Wi-Fi or USB, from a menu bar app ("iOS App Deploy") or the terminal. Both use the same script, `scripts/deploy-ios.sh`.
+Builds my iOS apps and installs them on my iPhone over Wi-Fi or USB. There is one command, `ios-deploy`, used from a terminal, by Claude, and by the menu bar app "iOS App Deploy".
 
 ## Quick start
 
-Needs Xcode, `uv`, and [certificate-expiration](https://github.com/momonala/certificate-expiration) in `~/code/projects/`. Apps with a `project.yml` also need `xcodegen`. Battery and installed-profile details need `uv tool install pymobiledevice3`.
+Needs Xcode. Apps with a `project.yml` also need `xcodegen`. Battery and installed-profile details need `uv tool install pymobiledevice3`.
 
 ```bash
-cp config.example.json config.json   # then set the phone's UDID (xcrun devicectl list devices) and the apps
-scripts/deploy-ios.sh trace          # deploy one app; --help lists the options
-./build.sh                           # build the menu bar app, install it to ~/Applications and open it
-swift test
+mkdir -p ~/.config/ios-deploy && cp config.example.json ~/.config/ios-deploy/config.json
+                          # then set the phone's UDID (xcrun devicectl list devices) and the apps
+./build.sh                # build and install the menu bar app, ios-deploy and the Claude skill
+ios-deploy doctor         # check the phone, signing, Apple account and tools
+ios-deploy run trace      # deploy one app
+swift build && swift test # the tests run the built ios-deploy
 ```
+
+## Commands
+
+| Command | What it does |
+|---------|--------------|
+| `ios-deploy run APP` | Build and install. `--launch` opens the app, `--source PATH` builds another checkout such as a git worktree, `--debug` and `--clean` do what they say |
+| `ios-deploy status [APP]` | Installed version, commits not deployed yet, last run |
+| `ios-deploy log APP` | Errors of the last run, or the whole build log with `--full` |
+| `ios-deploy crashes APP` | List crash reports on the phone and copy the newest |
+| `ios-deploy doctor` | Check everything a deploy needs |
+
+All take `--json`. Exit code 0 means it worked. A failure has a `kind`, listed in `DeployFailure.swift`.
 
 ## How it works
 
-A deploy finds the phone, clears this app's provisioning profiles (and the shared wildcard one) if they're about to expire, builds, installs, launches, and records the expiry date in Google Calendar with `cert-exp`. The calendar event the day before expiry is the reminder to redeploy: nothing redeploys on its own.
+A deploy finds the phone, builds, installs and, if asked, launches. It builds whatever is checked out, including uncommitted changes. If there's a `project.yml` next to the Xcode project, it runs `xcodegen` first. The build number is the repo's commit count.
 
-The script builds whatever is checked out in the app's repo, including uncommitted changes. If there's a `project.yml` next to the Xcode project, it runs `xcodegen` first. The build number is the repo's commit count.
-
-After an install, the script saves a copy of the app's profile and a JSON record (commit, branch, version, duration). The menu bar app reads those, so terminal deploys show up too and clear an earlier failure. If the phone reports a profile that expires later, such as after a deploy from Xcode, that date wins.
+Every deploy saves a `run.json` at each step, next to its build log. The menu bar app starts deploys by running `ios-deploy` and shows whatever those files say, so deploys from a terminal or from Claude appear in it live. A second deploy of the same app waits for the first.
 
 In the menu bar app:
 
-- **Deploy All** deploys every ticked app at once, without launching them on the phone.
+- **Deploy All** deploys every ticked app at once.
 - **Refresh** rereads the phone, its battery and its crash reports. It never deploys.
 - **A blue label** on an app means the repo's committed files differ from what's installed. Uncommitted changes don't count.
-- **An orange expiry date** means the profile has `thresholdDays` or fewer left.
+- **An orange expiry date** means 30 days or fewer are left. The menu bar icon changes too.
 - **The footer** shows the menu bar app's own version and the commit it was built from.
 
 Battery and installed profiles are only readable over Wi-Fi while "Show this iPhone when on Wi-Fi" is ticked in Finder, and not always then. The last good battery reading is shown with its time.
 
+## Expiry
+
+An installed app is signed with a provisioning profile and a certificate, each valid for a year. The date shown is whichever ends first.
+
+Xcode keeps using a profile until it expires. With an App Store Connect key set up, a deploy replaces a profile that has 30 days or fewer left. The certificate has to be replaced by hand, in Xcode under Settings > Accounts, and then every app deployed again.
+
 ## Configuration
 
-`config.json` is gitignored. Top-level fields:
+`~/.config/ios-deploy/config.json`:
 
 | Field | What |
 |-------|------|
-| `device` | name and UDID of the phone. Without `-d`, the script deploys only to this one |
-| `thresholdDays` | days left at which a deploy replaces a profile instead of reusing it |
+| `device` | name and UDID of the phone, the only one ever deployed to |
 | `appStoreConnect` | optional `keyId` and `issuerId`, see below |
 | `apps` | the apps, in display order |
 
@@ -63,28 +80,30 @@ Creating or renewing a profile needs access to the Apple developer account. By d
    security add-generic-password -U -a "$USER" -s app-store-connect-key -w "$(base64 -i ~/Downloads/AuthKey_XXXXXXXXXX.p8)"
    ```
 
-3. Set `appStoreConnect.keyId` and `appStoreConnect.issuerId` in `config.json`, deploy once, then delete the `.p8`.
+3. Set `appStoreConnect.keyId` and `appStoreConnect.issuerId` in the config, deploy once, then delete the `.p8`.
 
-The script writes the key to a private temporary folder for the build and deletes it afterwards.
+The key is written to a private temporary folder for the build and deleted afterwards.
 
 ### Over SSH
 
-Signing needs the login keychain, which is only unlocked in the Mac's own session, so the script refuses to run over SSH and prints two ways around it.
+Signing needs the login keychain, which macOS only unlocks in the Mac's own session. Over SSH, first run `security unlock-keychain ~/Library/Keychains/login.keychain-db`.
 
 ## Project structure
 
 ```
-scripts/deploy-ios.sh    build and install one app
-Sources/Redeploy         the menu bar app
-Sources/RedeployCore     parsing, saved state and date rules, without UI
-Tests                    RedeployCore, and deploy-ios.sh run against stub tools
-build.sh                 build, sign and install the menu bar app
+Sources/DeployKit     everything without UI: the deploy steps, run history, reading the phone
+Sources/ios-deploy    the command, one file per subcommand
+Sources/MenuBarApp    the menu bar app
+skill                 the Claude skill, linked into ~/.claude/skills by build.sh
+Tests                 DeployKit, and the real ios-deploy run against stub tools
 ```
 
-Files outside the repo:
+Start with `Deployer.swift`, which holds the steps in order. A new kind of failure goes in `DeployFailure.swift`, a new row in the matching file under `MenuBarApp/Views`.
+
+Files outside the repo, under `~/Library/Application Support/ios-deploy/`:
 
 | Path | What |
 |------|------|
-| `~/Library/Application Support/Redeploy/installed/` | profile and record of each install |
-| `~/Library/Application Support/Redeploy/state.json` | skipped apps, last failures, last phone readings |
-| `~/Library/Logs/Redeploy/` | deploy logs from the menu bar app, last 10 per app, and copied crash reports |
+| `runs/<app>/<time>/` | `run.json`, `build.log` and the app icon of the last 10 deploys, and of the last one that installed |
+| `phone.json` | last battery, profile and crash readings |
+| `crashes/` | crash reports copied off the phone |

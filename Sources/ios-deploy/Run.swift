@@ -1,0 +1,70 @@
+import ArgumentParser
+import DeployKit
+import Foundation
+
+struct Run: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        abstract: "Build an app and install it on the phone.",
+        discussion: "Builds what is checked out, uncommitted changes included."
+    )
+
+    @Argument(help: "App id from the config.") var app: String
+    @Option(help: "Build another checkout of the app's repo, such as a git worktree.", completion: .directory) var source: String?
+    @Flag(help: "Launch the app after installing it. The phone has to be unlocked.") var launch = false
+    @Flag(help: "Build the Debug configuration instead of Release.") var debug = false
+    @Flag(help: "Delete the build folder first.") var clean = false
+    @OptionGroup var output: OutputOptions
+
+    func run() async throws {
+        setlinebuf(stdout)
+        try await output.reportingFailures {
+            let config = try Config.load()
+            let app = try config.app(app)
+            let options = Deployer.Options(
+                source: source.map { URL(fileURLWithPath: $0, isDirectory: true).standardizedFileURL },
+                configuration: debug ? "Debug" : "Release", clean: clean, launch: launch
+            )
+            let deploy = Task {
+                try await Deployer(config: config).deploy(app, options) {
+                    progress("Waiting for another deploy of \(app.name) to finish")
+                } onStep: { run, step in
+                    progress("[\(step.number)/\(run.stepCount)] \(step.title)")
+                }
+            }
+            let signals = cancelOnSignal(deploy)
+            defer { signals.forEach { $0.cancel() } }
+            try report(await deploy.value, name: app.name)
+        }
+    }
+
+    private func report(_ run: DeployRun, name: String) throws {
+        if output.json { try printJSON(run) } else { describe(run, name: name) }
+        if run.install == nil { throw ExitCode.failure }
+    }
+
+    private func describe(_ run: DeployRun, name: String) {
+        if let install = run.install, let duration = run.duration {
+            let changes = run.source.uncommittedChanges ? " with uncommitted changes" : ""
+            print("Installed \(name) \(install.version) (\(run.source.commit)\(changes)) in \(Format.duration(duration))")
+            if let problem = install.launchProblem { print("Not launched: \(problem)") }
+        } else if let failure = run.failure {
+            printError(failure)
+            print("log: \(run.log)")
+        }
+    }
+
+    private func progress(_ line: String) {
+        if !output.json { print(line) }
+    }
+
+    /// Lets a stopped deploy clean up: the API key file is deleted and the run is saved as interrupted.
+    private func cancelOnSignal(_ task: Task<DeployRun, any Error>) -> [any DispatchSourceSignal] {
+        [SIGINT, SIGTERM, SIGHUP].map { number in
+            signal(number, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
+            source.setEventHandler { task.cancel() }
+            source.resume()
+            return source
+        }
+    }
+}

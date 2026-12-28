@@ -2,11 +2,17 @@
 import PackageDescription
 
 let package = Package(
-    name: "Redeploy",
-    platforms: [.macOS(.v14)],
+    name: "iOSAppDeploy",
+    platforms: [.macOS(.v15)],
+    dependencies: [
+        .package(url: "https://github.com/apple/swift-argument-parser", from: "1.8.2"),
+    ],
     targets: [
-        .target(name: "RedeployCore"),
-        .executableTarget(name: "Redeploy", dependencies: ["RedeployCore"]),
-        .testTarget(name: "RedeployCoreTests", dependencies: ["RedeployCore"]),
+        .target(name: "DeployKit"),
+        .executableTarget(name: "ios-deploy", dependencies: [
+            "DeployKit", .product(name: "ArgumentParser", package: "swift-argument-parser"),
+        ]),
+        .executableTarget(name: "MenuBarApp", dependencies: ["DeployKit"]),
+        .testTarget(name: "DeployKitTests", dependencies: ["DeployKit", "ios-deploy"]),
     ]
 )
