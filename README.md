@@ -1,6 +1,6 @@
 # iOS-App-Deploy
 
-Builds my iOS apps and installs them on my iPhone over Wi-Fi or USB. There is one command, `ios-deploy`, used from a terminal, by Claude, and by the menu bar app "iOS App Deploy".
+Builds my iOS apps and installs them on my iPhone over Wi-Fi or USB, or from anywhere through a link. There is one command, `ios-deploy`, used from a terminal, by Claude (through its `deploy` skill), and by the menu bar app "iOS App Deploy".
 
 ## Quick start
 
@@ -9,7 +9,7 @@ Needs Xcode. Apps with a `project.yml` also need `xcodegen`. Battery and install
 ```bash
 mkdir -p ~/.config/ios-deploy && cp config.example.json ~/.config/ios-deploy/config.json
                           # then set the phone's UDID (xcrun devicectl list devices) and the apps
-./build.sh                # build and install the menu bar app, ios-deploy and the Claude skill
+./build.sh                # build and install the menu bar app and ios-deploy
 ios-deploy doctor         # check the phone, signing, Apple account and tools
 ios-deploy run trace      # deploy one app
 swift build && swift test # the tests run the built ios-deploy
@@ -19,7 +19,7 @@ swift build && swift test # the tests run the built ios-deploy
 
 | Command | What it does |
 |---------|--------------|
-| `ios-deploy run APP` | Build and install. `--launch` opens the app, `--source PATH` builds another checkout such as a git worktree, `--debug` and `--clean` do what they say |
+| `ios-deploy run APP` | Build and install. `--launch` opens the app, `--remote` prints an install link instead, `--source PATH` builds another checkout such as a git worktree, `--debug` and `--clean` do what they say |
 | `ios-deploy status [APP]` | Installed version, commits not deployed yet, last run |
 | `ios-deploy log APP` | Errors of the last run, or the whole build log with `--full` |
 | `ios-deploy crashes APP` | List crash reports on the phone and copy the newest |
@@ -33,7 +33,22 @@ A deploy finds the phone, builds, installs and, if asked, launches. It builds wh
 
 Every deploy saves a `run.json` at each step, next to its build log. The menu bar app starts deploys by running `ios-deploy` and shows whatever those files say, so deploys from a terminal or from Claude appear in it live. A second deploy of the same app waits for the first.
 
-In the menu bar app:
+### Remote deploys
+
+`ios-deploy run APP --remote` is for when the phone isn't on the same network as the Mac. The build is the same. Instead of installing it, `ios-deploy` serves it over [Tailscale](https://tailscale.com) and prints a link. Open the link on the phone and tap Install. Brave may say the address is invalid, but the install still goes ahead.
+
+The command keeps running until the phone has downloaded the app, plus a minute for the last of it to arrive. It gives up after 30 minutes. Until it ends, other deploys of the same app wait. The run is then recorded as installed, though only the download is certain: iOS doesn't report back.
+
+Setup, once:
+
+1. Install Tailscale on the Mac and the phone, and sign in to the same account on both.
+2. In Tailscale's settings on the Mac, install the command-line tool.
+3. Turn on HTTPS Certificates in the [Tailscale admin console](https://login.tailscale.com/admin/dns). This puts the Mac's Tailscale name in a public certificate log.
+4. Run `ios-deploy doctor`, which should show the Mac's Tailscale name.
+
+The Mac has to be awake with Tailscale connected, and so does the phone. A deploy keeps an idle Mac awake, but not one with its lid closed.
+
+### Menu bar app
 
 - **Deploy All** deploys every ticked app at once.
 - **Refresh** rereads the phone, its battery and its crash reports. It never deploys.
@@ -91,10 +106,9 @@ Signing needs the login keychain, which macOS only unlocks in the Mac's own sess
 ## Project structure
 
 ```
-Sources/DeployKit     everything without UI: the deploy steps, run history, reading the phone
+Sources/DeployKit     everything without UI: the deploy steps, run history, reading the phone, remote installs
 Sources/ios-deploy    the command, one file per subcommand
 Sources/MenuBarApp    the menu bar app
-skill                 the Claude skill, linked into ~/.claude/skills by build.sh
 Tests                 DeployKit, and the real ios-deploy run against stub tools
 ```
 

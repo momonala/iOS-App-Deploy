@@ -45,6 +45,7 @@ struct Doctor: AsyncParsableCommand {
                     return "unlocked"
                 },
                 await account(config),
+                await tailscale(),
             ] + config.apps.compactMap(expiry)
 
             if output.json {
@@ -78,6 +79,16 @@ struct Doctor: AsyncParsableCommand {
                 )
             }
             return "\(config.device.name) is reachable"
+        }
+    }
+
+    private func tailscale() async -> Check {
+        let name = "Tailscale"
+        do {
+            return Check(name, .ok, try await Tailscale.host())
+        } catch {
+            let failure = DeployFailure(error)
+            return Check(name, .warning, "\(failure.message), so --remote won't work", fix: failure.fix)
         }
     }
 

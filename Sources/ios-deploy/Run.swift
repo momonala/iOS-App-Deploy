@@ -11,9 +11,14 @@ struct Run: AsyncParsableCommand {
     @Argument(help: "App id from the config.") var app: String
     @Option(help: "Build another checkout of the app's repo, such as a git worktree.", completion: .directory) var source: String?
     @Flag(help: "Launch the app after installing it. The phone has to be unlocked.") var launch = false
+    @Flag(help: "Print a link that installs the app, for a phone that isn't nearby. Needs Tailscale.") var remote = false
     @Flag(help: "Build the Debug configuration instead of Release.") var debug = false
     @Flag(help: "Delete the build folder first.") var clean = false
     @OptionGroup var output: OutputOptions
+
+    func validate() throws {
+        if remote, launch { throw ValidationError("A remote deploy can't launch the app") }
+    }
 
     func run() async throws {
         setlinebuf(stdout)
@@ -22,13 +27,14 @@ struct Run: AsyncParsableCommand {
             let app = try config.app(app)
             let options = Deployer.Options(
                 source: source.map { URL(fileURLWithPath: $0, isDirectory: true).standardizedFileURL },
-                configuration: debug ? "Debug" : "Release", clean: clean, launch: launch
+                configuration: debug ? "Debug" : "Release", clean: clean, launch: launch, remote: remote
             )
             let deploy = Task {
                 try await Deployer(config: config).deploy(app, options) {
                     progress("Waiting for another deploy of \(app.name) to finish")
                 } onStep: { run, step in
-                    progress("[\(step.number)/\(run.stepCount)] \(step.title)")
+                    progress("[\(run.number(of: step))/\(run.steps.count)] \(step.title)")
+                    if step == .offer, let link = run.link { show(link) }
                 }
             }
             let signals = cancelOnSignal(deploy)
@@ -45,12 +51,17 @@ struct Run: AsyncParsableCommand {
     private func describe(_ run: DeployRun, name: String) {
         if let install = run.install, let duration = run.duration {
             let changes = run.source.uncommittedChanges ? " with uncommitted changes" : ""
-            print("Installed \(name) \(install.version) (\(run.source.commit)\(changes)) in \(Format.duration(duration))")
+            print("\(run.link == nil ? "Installed" : "The phone downloaded") \(name) \(install.version) (\(run.source.commit)\(changes)) in \(Format.duration(duration))")
             if let problem = install.launchProblem { print("Not launched: \(problem)") }
         } else if let failure = run.failure {
             printError(failure)
             print("log: \(run.log)")
         }
+    }
+
+    /// With --json, stdout is kept for the finished run, but the link is needed before that.
+    private func show(_ link: String) {
+        if output.json { FileHandle.standardError.write(Data("\(link)\n".utf8)) } else { print(link) }
     }
 
     private func progress(_ line: String) {

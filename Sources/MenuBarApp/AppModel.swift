@@ -103,7 +103,7 @@ final class AppModel {
 
     private func phase(_ id: String, _ run: DeployRun?) -> Phase {
         if let run, case .running(let step) = run.state {
-            return .deploying(step: step.number, total: run.stepCount, title: step.title, startedAt: run.startedAt)
+            return .deploying(step: run.number(of: step), total: run.steps.count, title: step.title, startedAt: run.startedAt)
         }
         if let startedAt = starting[id] { return .deploying(step: 0, total: 1, title: "Starting", startedAt: startedAt) }
         if let run, case .failed(_, let at, let failure) = run.state { return .failed(message: failure.message, at: at) }

@@ -1,4 +1,5 @@
 import Foundation
+import Testing
 @testable import DeployKit
 
 /// A self-signed certificate that expires on 2027-12-09T13:33:08Z.
@@ -21,4 +22,12 @@ func temporaryDirectory() throws -> URL {
     let url = FileManager.default.temporaryDirectory.appending(path: "ios-deploy-tests-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     return url
+}
+
+func poll(until isTrue: () -> Bool) async throws {
+    let deadline = Date.now + 30
+    while !isTrue() {
+        try #require(Date.now < deadline)
+        try await Task.sleep(for: .milliseconds(50))
+    }
 }

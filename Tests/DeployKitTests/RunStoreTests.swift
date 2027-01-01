@@ -31,7 +31,8 @@ private let failed = DeployRun.State.failed(step: .build, at: start, failure: De
 
     withExtendedLifetime(lock) {}
     lock = nil
-    #expect(store.runs(of: "demo").first?.failure?.kind == .interrupted)
+    // A process that another test is starting can hold a copy of the lock for a moment.
+    try await poll { store.runs(of: "demo").first?.failure?.kind == .interrupted }
 }
 
 @Test func pruningKeepsTheNewestTenAndTheLastInstall() throws {

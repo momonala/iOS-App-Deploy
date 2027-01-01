@@ -7,12 +7,15 @@ public struct Deployer: Sendable {
         let configuration: String
         let clean: Bool
         let launch: Bool
+        /// Offers the app as a link, for a phone that isn't nearby.
+        let remote: Bool
 
-        public init(source: URL?, configuration: String, clean: Bool, launch: Bool) {
+        public init(source: URL?, configuration: String, clean: Bool, launch: Bool, remote: Bool) {
             self.source = source
             self.configuration = configuration
             self.clean = clean
             self.launch = launch
+            self.remote = remote
         }
     }
 
@@ -36,12 +39,16 @@ public struct Deployer: Sendable {
         let lock = try await store.lock(app.id, onWait: onWait)
         defer { withExtendedLifetime(lock) {} }
 
+        let remote = options.remote ? try await RemoteInstall.prepare() : nil
+        let awake = ProcessInfo.processInfo.beginActivity(options: .idleSystemSleepDisabled, reason: "Deploying \(app.name)")
+        defer { ProcessInfo.processInfo.endActivity(awake) }
+
         let startedAt = Date.now
-        var step = DeployRun.Step.findPhone
+        var step = remote == nil ? DeployRun.Step.findPhone : .build
         var run = DeployRun(
             app: app.id, startedAt: startedAt, source: try await SourceRepo(url: checkout).snapshot(),
             configuration: options.configuration, launches: options.launch,
-            log: try store.newLog(for: app.id, at: startedAt).path, state: .running(step: step)
+            log: try store.newLog(for: app.id, at: startedAt).path, link: remote?.link, state: .running(step: step)
         )
         func enter(_ next: DeployRun.Step) throws {
             step = next
@@ -51,22 +58,32 @@ public struct Deployer: Sendable {
         }
 
         do {
-            try enter(.findPhone)
-            try await phone.requireReachable()
+            if remote == nil {
+                try enter(.findPhone)
+                try await phone.requireReachable()
+            }
 
             try enter(.build)
             let product = try await build(app, checkout: checkout, options: options, run: run)
 
-            try enter(.install)
-            try await phone.install(product.url, log: run.logURL)
-            let installedAt = Date.now
+            if let remote {
+                try enter(.offer)
+                try await remote.offer(product, as: app, log: run.logURL) {
+                    run.state = .installed(install: try product.install(at: .now, launchProblem: nil, icon: run.iconURL))
+                    try store.save(run)
+                }
+            } else {
+                try enter(.install)
+                try await phone.install(product.url, log: run.logURL)
+                let installedAt = Date.now
 
-            var launchProblem: String?
-            if options.launch {
-                try enter(.launch)
-                launchProblem = await phone.launchProblem(app.bundleId, log: run.logURL)
+                var launchProblem: String?
+                if options.launch {
+                    try enter(.launch)
+                    launchProblem = await phone.launchProblem(app.bundleId, log: run.logURL)
+                }
+                run.state = .installed(install: try product.install(at: installedAt, launchProblem: launchProblem, icon: run.iconURL))
             }
-            run.state = .installed(install: try product.install(at: installedAt, launchProblem: launchProblem, icon: run.iconURL))
         } catch {
             let failure = DeployFailure(error)
             try store.append(failure.message, toLogOf: run)

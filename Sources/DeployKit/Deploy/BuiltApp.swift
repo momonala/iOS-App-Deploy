@@ -4,6 +4,8 @@ import Foundation
 struct BuiltApp {
     let url: URL
 
+    var version: String { info(of: url)["CFBundleShortVersionString"] as? String ?? "?" }
+
     /// Copies what is needed later out of the build folder, which can go away with its worktree.
     func install(at date: Date, launchProblem: String?, icon: URL) throws -> DeployRun.Install {
         let builtIcon = url.appending(path: "AppIcon60x60@2x.png")
@@ -13,7 +15,7 @@ struct BuiltApp {
         let info = info(of: url)
         return DeployRun.Install(
             at: date,
-            version: info["CFBundleShortVersionString"] as? String ?? "?",
+            version: version,
             build: info["CFBundleVersion"] as? String ?? "?",
             profile: try ProvisioningProfile(contentsOf: url.appending(path: "embedded.mobileprovision")),
             executables: executables,

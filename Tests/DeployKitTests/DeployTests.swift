@@ -17,7 +17,7 @@ private final class Sandbox {
 
     init(
         config extra: String = "", keychain: String? = nil, build: String = "", failedInstalls: Int = 0,
-        launch: String = "", transport: String = #""localNetwork""#
+        launch: String = "", transport: String = #""localNetwork""#, serve: String = "exec sleep 30"
     ) throws {
         root = try temporaryDirectory().resolvingSymlinksInPath()
         try write("repo/Demo.xcodeproj/project.pbxproj", "")
@@ -49,6 +49,13 @@ private final class Sandbox {
             *"process launch"*) echo launch >>"$SANDBOX/calls"; \(launch) ;;
         esac
         """)
+        try stub("tailscale", """
+        case "$1" in
+            status) cat "$SANDBOX/tailscale.json" ;;
+            serve) echo "tailscale $*" >>"$SANDBOX/calls"; \(serve) ;;
+        esac
+        """)
+        try write("tailscale.json", #"{"BackendState": "Running", "CertDomains": ["mac.example.ts.net"]}"#)
         try stub("xcodebuild", """
         echo "xcodebuild $*" >>"$SANDBOX/calls"
         while [[ $# -gt 0 ]]; do
@@ -245,6 +252,63 @@ func aStoppedDeployDeletesTheAPIKeyAndIsRecorded(signal: Int32) async throws {
 
     #expect(sandbox.runs.compactMap(\.install).count == 2)
     #expect(!sandbox.calls.contains("overlap"))
+}
+
+@Test func aRemoteDeployServesTheAppUntilThePhoneHasIt() async throws {
+    let sandbox = try Sandbox(transport: "null")
+    let deploy = try sandbox.start(["--remote", "--json"])
+    defer { deploy.terminate() }
+    try await poll { sandbox.calls.contains { $0.hasPrefix("tailscale serve") } }
+
+    let link = try #require(sandbox.runs.first?.link)
+    let port = try #require(URL(string: link)?.port)
+    #expect(link == "https://mac.example.ts.net:\(port)")
+    #expect(sandbox.calls.last == "tailscale serve --https=\(port) http://127.0.0.1:\(port)")
+    let local = URL(string: "http://127.0.0.1:\(port)")!
+
+    let page = try await URLSession.shared.data(from: local).0
+    #expect(String(decoding: page, as: UTF8.self).contains("itms-services://?action=download-manifest&amp;url=\(link)/manifest.plist"))
+    let manifest = try await URLSession.shared.data(from: local.appending(path: "manifest.plist")).0
+    #expect(String(decoding: manifest, as: UTF8.self).contains("<string>\(link)/app.ipa</string>"))
+    let missing = try await URLSession.shared.data(from: local.appending(path: "run.json")).1
+    #expect((missing as? HTTPURLResponse)?.statusCode == 404)
+    #expect(sandbox.runs.first?.isRunning == true)
+
+    let ipa = try await URLSession.shared.data(from: local.appending(path: "app.ipa")).0
+    try ipa.write(to: sandbox.root.appending(path: "app.ipa"))
+    let unzip = try Process.run(
+        URL(fileURLWithPath: "/usr/bin/unzip"),
+        arguments: ["-q", sandbox.root.appending(path: "app.ipa").path, "-d", sandbox.root.appending(path: "ipa").path]
+    )
+    unzip.waitUntilExit()
+    #expect(sandbox.read("ipa/Payload/Demo.app/AppIcon60x60@2x.png") == "icon\n")
+
+    try await poll { sandbox.runs.first?.install != nil }
+    deploy.terminate()
+    deploy.waitUntilExit()
+    #expect(deploy.terminationStatus == 0)
+    #expect(sandbox.read("output").contains(link))
+    #expect(!sandbox.calls.contains("install"))
+}
+
+@Test(arguments: [
+    (#"{"BackendState": "Stopped"}"#, "not connected"),
+    (#"{"BackendState": "Running", "CertDomains": null}"#, "HTTPS is off"),
+])
+func aRemoteDeployNeedsTailscaleBeforeItBuilds(status: String, error: String) throws {
+    let sandbox = try Sandbox()
+    try sandbox.write("tailscale.json", status)
+
+    #expect(try sandbox.deploy("--remote") == 1)
+    #expect(sandbox.output.contains(error))
+    #expect(sandbox.calls.isEmpty)
+}
+
+@Test func aRemoteDeployFailsWhenTailscaleStopsServing() throws {
+    let sandbox = try Sandbox(serve: "echo denied; exit 1")
+
+    #expect(try sandbox.deploy("--remote") == 1)
+    #expect(sandbox.runs.first?.failure?.message == "tailscale serve stopped: denied")
 }
 
 @Test func theExampleConfigLoads() throws {

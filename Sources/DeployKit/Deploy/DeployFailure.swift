@@ -3,7 +3,7 @@ import Foundation
 public struct DeployFailure: Error, Codable, Sendable, Equatable {
     public enum Kind: String, Codable, Sendable {
         case config, project, missingTool, timedOut, interrupted, neverDeployed, unexpected
-        case phoneUnreachable, installFailed
+        case phoneUnreachable, installFailed, tailscale
         case keychainLocked, noAppleAccount, signing
         case build
     }

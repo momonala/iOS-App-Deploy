@@ -2,8 +2,8 @@ import Foundation
 
 /// One deploy, saved as run.json at every step so that anyone can follow it.
 public struct DeployRun: Codable, Sendable, Equatable {
-    public enum Step: String, Codable, Sendable, CaseIterable {
-        case findPhone, build, install, launch
+    public enum Step: String, Codable, Sendable {
+        case findPhone, build, install, launch, offer
 
         public var title: String {
             switch self {
@@ -11,10 +11,9 @@ public struct DeployRun: Codable, Sendable, Equatable {
             case .build: "Building"
             case .install: "Installing"
             case .launch: "Launching"
+            case .offer: "Waiting for the device to download it"
             }
         }
-
-        public var number: Int { Self.allCases.firstIndex(of: self)! + 1 }
     }
 
     public struct Install: Codable, Sendable, Equatable {
@@ -41,9 +40,16 @@ public struct DeployRun: Codable, Sendable, Equatable {
     public let configuration: String
     public let launches: Bool
     public let log: String
+    /// Where the phone downloads the app from in a remote deploy.
+    public internal(set) var link: String?
     public internal(set) var state: State
 
-    public var stepCount: Int { launches ? 4 : 3 }
+    public var steps: [Step] {
+        if link != nil { return [.build, .offer] }
+        return [.findPhone, .build, .install] + (launches ? [.launch] : [])
+    }
+
+    public func number(of step: Step) -> Int { steps.firstIndex(of: step)! + 1 }
 
     public var isRunning: Bool { if case .running = state { true } else { false } }
     public var install: Install? { if case .installed(let install) = state { install } else { nil } }
