@@ -1,6 +1,6 @@
 import ArgumentParser
-import DeployKit
 import Foundation
+import RedeployCore
 
 struct Status: AsyncParsableCommand {
     static let configuration = CommandConfiguration(abstract: "Show what is installed, what is not deployed yet, and the last run.")

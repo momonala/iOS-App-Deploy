@@ -1,6 +1,6 @@
 import ArgumentParser
-import DeployKit
 import Foundation
+import RedeployCore
 
 struct Doctor: AsyncParsableCommand {
     static let configuration = CommandConfiguration(abstract: "Check everything a deploy needs.")

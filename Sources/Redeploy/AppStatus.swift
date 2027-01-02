@@ -1,5 +1,5 @@
 import AppKit
-import DeployKit
+import RedeployCore
 
 enum Phase: Equatable {
     case idle

@@ -9,13 +9,13 @@ APP="$ROOT/build/Redeploy.app"
 INSTALLED="$HOME/Applications/Redeploy.app"
 
 cd "$ROOT"
-swift build -c release --product MenuBarApp
+swift build -c release --product Redeploy
 swift build -c release --product ios-deploy
 BIN="$(swift build -c release --show-bin-path)"
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN/MenuBarApp" "$APP/Contents/MacOS/Redeploy"
+cp "$BIN/Redeploy" "$APP/Contents/MacOS/Redeploy"
 cp "$BIN/ios-deploy" "$APP/Contents/MacOS/ios-deploy"
 
 cat >"$APP/Contents/Info.plist" <<EOF

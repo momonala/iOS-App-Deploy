@@ -121,13 +121,13 @@ Signing needs the login keychain, which macOS only unlocks in the Mac's own sess
 ## Project structure
 
 ```
-Sources/DeployKit     everything without UI: the deploy steps, run history, reading the devices, remote installs
+Sources/RedeployCore  everything without UI: the deploy steps, run history, reading the devices, remote installs
 Sources/ios-deploy    the command, one file per subcommand
-Sources/MenuBarApp    the menu bar app
-Tests                 DeployKit, and the real ios-deploy run against stub tools
+Sources/Redeploy      the menu bar app
+Tests                 RedeployCore, and the real ios-deploy run against stub tools
 ```
 
-Start with `Deployer.swift`, which holds the steps in order. A new kind of failure goes in `DeployFailure.swift`, a new row in the matching file under `MenuBarApp/Views`.
+Start with `Deployer.swift`, which holds the steps in order. A new kind of failure goes in `DeployFailure.swift`, a new row in the matching file under `Redeploy/Views`.
 
 Files outside the repo, under `~/Library/Application Support/ios-deploy/`:
 

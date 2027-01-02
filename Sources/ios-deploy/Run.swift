@@ -1,6 +1,6 @@
 import ArgumentParser
-import DeployKit
 import Foundation
+import RedeployCore
 
 struct Run: AsyncParsableCommand {
     static let configuration = CommandConfiguration(

@@ -8,11 +8,11 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-argument-parser", from: "1.8.2"),
     ],
     targets: [
-        .target(name: "DeployKit"),
+        .target(name: "RedeployCore"),
         .executableTarget(name: "ios-deploy", dependencies: [
-            "DeployKit", .product(name: "ArgumentParser", package: "swift-argument-parser"),
+            "RedeployCore", .product(name: "ArgumentParser", package: "swift-argument-parser"),
         ]),
-        .executableTarget(name: "MenuBarApp", dependencies: ["DeployKit"]),
-        .testTarget(name: "DeployKitTests", dependencies: ["DeployKit", "ios-deploy"]),
+        .executableTarget(name: "Redeploy", dependencies: ["RedeployCore"]),
+        .testTarget(name: "RedeployCoreTests", dependencies: ["RedeployCore", "ios-deploy"]),
     ]
 )

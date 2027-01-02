@@ -1,6 +1,6 @@
 import ArgumentParser
-import DeployKit
 import Foundation
+import RedeployCore
 
 struct Log: AsyncParsableCommand {
     static let configuration = CommandConfiguration(abstract: "Show how the last run went, and its errors.")

@@ -1,4 +1,4 @@
-import DeployKit
+import RedeployCore
 import SwiftUI
 
 struct AppDetail: View {

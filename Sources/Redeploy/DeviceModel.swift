@@ -1,6 +1,6 @@
-import DeployKit
 import Foundation
 import Observation
+import RedeployCore
 
 enum Connection: Equatable {
     case checking(lastKnown: DeviceInfo?)

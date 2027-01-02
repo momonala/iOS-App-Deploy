@@ -1,6 +1,6 @@
 import ArgumentParser
-import DeployKit
 import Foundation
+import RedeployCore
 
 struct Crashes: AsyncParsableCommand {
     static let configuration = CommandConfiguration(abstract: "List an app's crash reports on a device and copy the newest to this Mac.")

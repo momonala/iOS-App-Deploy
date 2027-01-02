@@ -1,5 +1,5 @@
 import AppKit
-import DeployKit
+import RedeployCore
 @preconcurrency import UserNotifications
 
 @MainActor

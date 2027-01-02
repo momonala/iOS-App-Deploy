@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import DeployKit
+@testable import RedeployCore
 
 /// A self-signed certificate that expires on 2027-12-09T13:33:08Z.
 let certificate = "MIIBCzCBsaADAgECAgEBMAoGCCqGSM49BAMCMA8xDTALBgNVBAMMBFRlc3QwHhcNMjYwMTAxMDAwMDAwWhcNMjcxMjA5MTMzMzA4WjAPMQ0wCwYDVQQDDARUZXN0MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEDlEnL3fR5swrLOKggfcDP6PGxTN/jgxW9GwjyCFGC2HARKjiCZ7ni/MQlYMoIIGGh5H5njpgICVAigiO6TN5qDAKBggqhkjOPQQDAgNJADBGAiEAoeO3QUmd9mfw0oeD6kmBd3wq9ejJyjbxfwfM0IKKvDECIQDDG5xxJ/kSffKRLycYUJDQNsk+62TfE/qXLJtXizeTRQ=="

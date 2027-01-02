@@ -1,6 +1,6 @@
 import AppKit
-import DeployKit
 import Observation
+import RedeployCore
 
 @MainActor
 @Observable

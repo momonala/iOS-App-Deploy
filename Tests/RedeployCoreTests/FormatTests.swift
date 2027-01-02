@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import DeployKit
+@testable import RedeployCore
 
 private let now = date("2026-10-30T10:00:00Z")
 private let day: TimeInterval = 86400

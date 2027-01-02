@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct MenuBarApp: App {
+struct RedeployApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
     var body: some Scene {

@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import DeployKit
+@testable import RedeployCore
 
 private let root = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -78,7 +78,7 @@ private final class Sandbox {
 
     func start(_ arguments: [String] = [], command: [String] = ["run", "demo"]) throws -> Process {
         let process = Process()
-        process.executableURL = DeployKitTests.root.appending(path: ".build/debug/ios-deploy")
+        process.executableURL = RedeployCoreTests.root.appending(path: ".build/debug/ios-deploy")
         process.arguments = command + arguments
         process.environment = [
             "HOME": root.appending(path: "home").path,

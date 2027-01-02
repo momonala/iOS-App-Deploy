@@ -1,6 +1,6 @@
 import CoreServices
-import DeployKit
 import Foundation
+import RedeployCore
 
 /// Calls back on the main queue whenever a deploy, wherever it was started, saves its run.
 final class RunWatcher {

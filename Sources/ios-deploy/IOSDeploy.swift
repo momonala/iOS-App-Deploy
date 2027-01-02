@@ -1,6 +1,6 @@
 import ArgumentParser
-import DeployKit
 import Foundation
+import RedeployCore
 
 @main
 struct IOSDeploy: AsyncParsableCommand {
