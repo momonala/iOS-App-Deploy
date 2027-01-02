@@ -131,7 +131,7 @@ struct Popover: View {
     private var footerStatus: String {
         if model.isDeploying { return "Deploying…" }
         if model.isRefreshing { return "Refreshing…" }
-        guard let last = model.lastRefresh else { return "Not updated yet" }
+        guard let last = model.preferences.lastRefresh else { return "Not updated yet" }
         let failed = model.failedCount
         return "Updated \(Format.relativeDateTime(last))" + (failed > 0 ? " · \(failed) failed" : "")
     }

@@ -5,6 +5,8 @@ import RedeployCore
 @MainActor
 @Observable
 final class AppModel {
+    let preferences = Preferences()
+
     private(set) var devices: [DeviceModel] = []
     private(set) var config: Config?
     private(set) var configError: String?
@@ -18,12 +20,6 @@ final class AppModel {
     private(set) var starting: [String: Date] = [:]
     private(set) var pending: [String: PendingChanges] = [:]
     private(set) var onDevice: [String: OnDevice] = [:]
-    private(set) var skipped = Set(UserDefaults.standard.stringArray(forKey: "skippedApps") ?? []) {
-        didSet { UserDefaults.standard.set(skipped.sorted(), forKey: "skippedApps") }
-    }
-    private(set) var lastRefresh = UserDefaults.standard.object(forKey: "lastRefresh") as? Date {
-        didSet { UserDefaults.standard.set(lastRefresh, forKey: "lastRefresh") }
-    }
 
     @ObservationIgnored private let store = RunStore()
     @ObservationIgnored private lazy var notifier = Notifier()
@@ -55,10 +51,16 @@ final class AppModel {
     func start() {
         notifier.onRetry = { [weak self] target in Task { await self?.deploy(target) } }
         notifier.setUp()
-        LoginItem.registerOnFirstRun()
+        registerLoginItemOnFirstRun()
         reload()
         watcher = RunWatcher { [weak self] in self?.reload() }
         Task { await refresh() }
+    }
+
+    private func registerLoginItemOnFirstRun() {
+        guard !preferences.registeredLoginItem else { return }
+        preferences.registeredLoginItem = true
+        LoginItem.set(true)
     }
 
     // MARK: - Reading
@@ -108,7 +110,7 @@ final class AppModel {
             lastInstall: history?.lastInstall,
             icon: history?.icon,
             phase: phase(target.key, history?.last),
-            skipped: skipped.contains(target.key),
+            skipped: preferences.skippedApps.contains(target.key),
             pending: pending[target.key],
             onDevice: onDevice[target.key] ?? .checking,
             deviceProfile: profiles?.newest(for: app.bundleId, signedWith: history?.lastInstall?.install?.profile.uuid),
@@ -146,7 +148,7 @@ final class AppModel {
                 group.addTask { await self.refreshCrashes(on: device) }
             }
         }
-        lastRefresh = .now
+        preferences.lastRefresh = .now
     }
 
     func refreshCrashes(on device: DeviceModel) async {
@@ -210,7 +212,7 @@ final class AppModel {
     // MARK: - Actions
 
     func setSkipped(_ key: String, _ isSkipped: Bool) {
-        if isSkipped { skipped.insert(key) } else { skipped.remove(key) }
+        if isSkipped { preferences.skippedApps.insert(key) } else { preferences.skippedApps.remove(key) }
     }
 
     func setLaunchAtLogin(_ enabled: Bool) {

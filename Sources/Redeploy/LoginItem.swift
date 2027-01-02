@@ -13,11 +13,4 @@ enum LoginItem {
             logger.error("launch at login: \(error.localizedDescription)")
         }
     }
-
-    static func registerOnFirstRun() {
-        let key = "registeredLoginItem"
-        guard !UserDefaults.standard.bool(forKey: key) else { return }
-        UserDefaults.standard.set(true, forKey: key)
-        set(true)
-    }
 }
