@@ -31,7 +31,7 @@ cat >"$APP/Contents/Info.plist" <<EOF
     <key>CFBundleShortVersionString</key><string>2.2.0</string>
     <key>CFBundleVersion</key><string>$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || echo 1)</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
-    <key>LSMinimumSystemVersion</key><string>15.0</string>
+    <key>LSMinimumSystemVersion</key><string>26.0</string>
     <key>LSUIElement</key><true/>
     <key>RedeployCommit</key><string>$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)</string>
 </dict>
