@@ -4,7 +4,7 @@ import SwiftUI
 struct Popover: View {
     let model: AppModel
     @State private var expandedOverride: [String: Bool] = [:]
-    @State private var phoneExpanded = false
+    @State private var expandedDevices: Set<String> = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -16,14 +16,13 @@ struct Popover: View {
                     .padding(.horizontal, Metrics.outer)
                     .padding(.bottom, 4)
             }
-            SectionLabel("Phone")
-            phoneRow
-            Divider().padding(.horizontal, Metrics.outer).padding(.vertical, 4)
-            SectionLabel("Apps")
-            ForEach(model.apps) { app in
-                appRow(app)
+            ForEach(model.devices) { device in
+                deviceRow(device)
+                ForEach(model.apps(on: device)) { app in
+                    appRow(app, on: device)
+                }
+                Divider().padding(.horizontal, Metrics.outer).padding(.vertical, 4)
             }
-            Divider().padding(.horizontal, Metrics.outer).padding(.vertical, 4)
             footer
         }
         .padding(Metrics.outer)
@@ -80,17 +79,18 @@ struct Popover: View {
     }
 
     @ViewBuilder
-    private var phoneRow: some View {
-        PhoneRow(connection: model.phone.connection, name: model.deviceName, udid: model.config?.device.udid ?? "", expanded: phoneExpanded)
-            .modifier(ExpandableRow(expanded: phoneExpanded) { phoneExpanded.toggle() })
-        if phoneExpanded {
-            PhoneDetail(phone: model.phone)
-                .task { await model.phone.refreshDetails() }
+    private func deviceRow(_ device: DeviceModel) -> some View {
+        let expanded = expandedDevices.contains(device.id)
+        DeviceRow(connection: device.connection, name: device.device.name, udid: device.device.udid, expanded: expanded)
+            .modifier(ExpandableRow(expanded: expanded) { expandedDevices.formSymmetricDifference([device.id]) })
+        if expanded {
+            DeviceDetail(device: device)
+                .task { await device.refreshDetails() }
         }
     }
 
     @ViewBuilder
-    private func appRow(_ app: AppStatus) -> some View {
+    private func appRow(_ app: AppStatus, on device: DeviceModel) -> some View {
         let expanded = expandedOverride[app.id] ?? app.phase.isFailed
         AppRow(app: app, expanded: expanded) {
             model.setSkipped(app.id, !app.skipped)
@@ -104,11 +104,11 @@ struct Popover: View {
                 }
             }
         if expanded {
-            AppDetail(app: app, model: model)
-                .task(id: app.id) { [id = app.id] in
-                    async let installed: Void = model.refreshOnPhone(id)
-                    async let crashes: Void = model.refreshCrashes()
-                    await model.phone.refreshWiFiSync()
+            AppDetail(app: app, device: device, model: model)
+                .task(id: app.id) { [target = app.target] in
+                    async let installed: Void = model.refreshInstalled(target)
+                    async let crashes: Void = model.refreshCrashes(on: device)
+                    await device.refreshWiFiSync()
                     _ = await (installed, crashes)
                 }
         }

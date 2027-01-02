@@ -6,6 +6,8 @@ struct Status: AsyncParsableCommand {
     static let configuration = CommandConfiguration(abstract: "Show what is installed, what is not deployed yet, and the last run.")
 
     @Argument(help: "App id from the config. All apps when left out.") var app: String?
+    @Option(name: .customLong("device"), help: "Device id from the config. Every device of an app when left out.")
+    var device: String?
     @OptionGroup var output: OutputOptions
 
     struct Report: Encodable {
@@ -17,14 +19,20 @@ struct Status: AsyncParsableCommand {
         }
 
         let app: String
+        let device: String
         let name: String
         let installed: Installed?
         let notDeployed: String?
         let lastRun: DeployRun?
+        private let label: String
 
-        init(_ app: Config.App) async throws {
-            let runs = RunStore().runs(of: app.id)
+        private enum CodingKeys: String, CodingKey { case app, device, name, installed, notDeployed, lastRun }
+
+        init(_ app: Config.App, on device: Config.Device, of config: Config) async throws {
+            let runs = RunStore().runs(of: app.id).on(device, of: config)
             self.app = app.id
+            self.device = device.id
+            label = device == config.defaultDevice ? app.id : "\(app.id) (\(device.id))"
             name = app.name
             lastRun = runs.first
             guard let run = runs.lastInstalled, let install = run.install else {
@@ -41,9 +49,9 @@ struct Status: AsyncParsableCommand {
         var text: String {
             var lines: [String] = []
             if let installed {
-                lines.append("\(app): \(installed.version) (\(installed.commit)), installed \(Format.ago(since: installed.at)), expires \(Format.shortDateTime(installed.expiresAt))")
+                lines.append("\(label): \(installed.version) (\(installed.commit)), installed \(Format.ago(since: installed.at)), expires \(Format.shortDateTime(installed.expiresAt))")
             } else {
-                lines.append("\(app): never deployed")
+                lines.append("\(label): never deployed")
             }
             if let notDeployed { lines.append("  not deployed: \(notDeployed)") }
             if let failure = lastRun?.failure { lines.append("  last run failed: \(failure.message)") }
@@ -56,7 +64,13 @@ struct Status: AsyncParsableCommand {
         try await output.reportingFailures {
             let config = try Config.load()
             var reports: [Report] = []
-            for app in try app.map({ [try config.app($0)] }) ?? config.apps { reports.append(try await Report(app)) }
+            let only = try device.map { try config.device($0) }
+            if let app, let only { _ = try config.device(only.id, for: config.app(app)) }
+            for app in try app.map({ [try config.app($0)] }) ?? config.apps {
+                for device in config.devices(of: app) where only == nil || device == only {
+                    reports.append(try await Report(app, on: device, of: config))
+                }
+            }
             if output.json { try printJSON(reports) } else { reports.forEach { print($0.text) } }
         }
     }

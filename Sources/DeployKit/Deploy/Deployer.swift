@@ -21,21 +21,18 @@ public struct Deployer: Sendable {
 
     private let config: Config
     private let store = RunStore()
-    private let phone: Devicectl
 
-    public init(config: Config) {
-        self.config = config
-        phone = Devicectl(device: config.device)
-    }
+    public init(config: Config) { self.config = config }
 
     /// Returns the finished run, failed or not. Throws only when the deploy could not start.
     public func deploy(
-        _ app: Config.App, _ options: Options, onWait: () -> Void, onStep: (DeployRun, DeployRun.Step) -> Void
+        _ app: Config.App, to device: Config.Device, _ options: Options, onWait: () -> Void, onStep: (DeployRun, DeployRun.Step) -> Void
     ) async throws -> DeployRun {
         let checkout = options.source ?? app.repoURL
         if options.source != nil {
             try await SourceRepo(url: app.repoURL).requireSameRepo(as: SourceRepo(url: checkout))
         }
+        let phone = Devicectl(device: device)
         let lock = try await store.lock(app.id, onWait: onWait)
         defer { withExtendedLifetime(lock) {} }
 
@@ -46,7 +43,7 @@ public struct Deployer: Sendable {
         let startedAt = Date.now
         var step = remote == nil ? DeployRun.Step.findPhone : .build
         var run = DeployRun(
-            app: app.id, startedAt: startedAt, source: try await SourceRepo(url: checkout).snapshot(),
+            app: app.id, device: device.id, startedAt: startedAt, source: try await SourceRepo(url: checkout).snapshot(),
             configuration: options.configuration, launches: options.launch,
             log: try store.newLog(for: app.id, at: startedAt).path, link: remote?.link, state: .running(step: step)
         )
@@ -68,7 +65,7 @@ public struct Deployer: Sendable {
 
             if let remote {
                 try enter(.offer)
-                try await remote.offer(product, as: app, log: run.logURL) {
+                try await remote.offer(product, as: app, to: device, log: run.logURL) {
                     run.state = .installed(install: try product.install(at: .now, launchProblem: nil, icon: run.iconURL))
                     try store.save(run)
                 }

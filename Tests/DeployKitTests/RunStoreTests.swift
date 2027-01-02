@@ -4,10 +4,10 @@ import Testing
 
 private let start = date("2026-10-30T10:00:00Z")
 
-private func save(_ state: DeployRun.State, minute: Int, in store: RunStore) throws {
+private func save(_ state: DeployRun.State, minute: Int, device: String? = "iphone", in store: RunStore) throws {
     let startedAt = start + Double(minute) * 60
     try store.save(DeployRun(
-        app: "demo", startedAt: startedAt,
+        app: "demo", device: device, startedAt: startedAt,
         source: .init(checkout: "/repo", commit: "abc", subject: "feat: x", branch: "main", uncommittedChanges: false, commitCount: 1),
         configuration: "Release", launches: false, log: store.newLog(for: "demo", at: startedAt).path, state: state
     ))
@@ -45,6 +45,27 @@ private let failed = DeployRun.State.failed(step: .build, at: start, failure: De
 
     let kept = store.runs(of: "demo").map(\.startedAt.timeIntervalSince1970)
     #expect(kept == ([12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 1].map { (start + $0 * 60).timeIntervalSince1970 }))
+}
+
+@Test func pruningKeepsWhatIsInstalledOnEveryDevice() throws {
+    let store = RunStore(root: try temporaryDirectory())
+    try save(installed(minute: 0), minute: 0, device: "ipad", in: store)
+    for minute in 1...11 { try save(installed(minute: minute), minute: minute, in: store) }
+
+    try store.prune("demo")
+
+    #expect(store.runs(of: "demo").map(\.device) == Array(repeating: "iphone", count: 10) + ["ipad"])
+}
+
+@Test func aRunSavedWithoutADeviceWentToTheDefaultOne() throws {
+    let store = RunStore(root: try temporaryDirectory())
+    try save(failed, minute: 0, device: nil, in: store)
+    let config = try JSON.decode(Config.self, from: Data("""
+    {"devices": [{"id": "iphone", "name": "Momo", "udid": "1"}, {"id": "ipad", "name": "Tablet", "udid": "2"}], "apps": []}
+    """.utf8))
+
+    #expect(store.runs(of: "demo").on(config.devices[0], of: config).count == 1)
+    #expect(store.runs(of: "demo").on(config.devices[1], of: config).isEmpty)
 }
 
 @Test func aRunThatDiedStaysInterruptedWhileALaterOneIsRunning() async throws {

@@ -36,17 +36,19 @@ struct Doctor: AsyncParsableCommand {
     func run() async throws {
         try await output.reportingFailures {
             let config = try Config.load()
+            var devices: [Check] = []
+            for device in config.devices { devices.append(await check(device, isDefault: device == config.defaultDevice)) }
             let checks = [
                 await tool("xcodebuild", "-version"),
                 await tool("xcodegen", "--version"),
-                await phone(config),
+            ] + devices + [
                 await Check("Login keychain") {
                     try await Signing.requireUnlockedKeychain()
                     return "unlocked"
                 },
                 await account(config),
                 await tailscale(),
-            ] + config.apps.compactMap(expiry)
+            ] + config.apps.flatMap { app in config.devices(of: app).compactMap { expiry(app, on: $0, of: config) } }
 
             if output.json {
                 try printJSON(checks)
@@ -68,18 +70,21 @@ struct Doctor: AsyncParsableCommand {
         }
     }
 
-    private func phone(_ config: Config) async -> Check {
-        await Check("Phone") {
-            let phone = Devicectl(device: config.device)
-            try await phone.requireReachable()
-            guard try await phone.details().developerModeEnabled else {
+    /// Only the default device has to be around for a deploy without --device.
+    private func check(_ device: Config.Device, isDefault: Bool) async -> Check {
+        let check = await Check(device.name) {
+            let devicectl = Devicectl(device: device)
+            try await devicectl.requireReachable()
+            guard try await devicectl.details().developerModeEnabled else {
                 throw DeployFailure(
                     kind: .phoneUnreachable, message: "Developer Mode is off",
-                    fix: "On the phone: Settings > Privacy & Security > Developer Mode"
+                    fix: "On \(device.name): Settings > Privacy & Security > Developer Mode"
                 )
             }
-            return "\(config.device.name) is reachable"
+            return "reachable"
         }
+        guard !isDefault, check.result == .problem else { return check }
+        return Check(check.name, .warning, check.detail, fix: check.fix)
     }
 
     private func tailscale() async -> Check {
@@ -106,14 +111,15 @@ struct Doctor: AsyncParsableCommand {
         }
     }
 
-    private func expiry(_ app: Config.App) -> Check? {
-        guard let install = RunStore().runs(of: app.id).lastInstalled?.install else { return nil }
+    private func expiry(_ app: Config.App, on device: Config.Device, of config: Config) -> Check? {
+        guard let install = RunStore().runs(of: app.id).on(device, of: config).lastInstalled?.install else { return nil }
+        let name = config.title(app, on: device)
         let profile = install.profile
         let isCertificate = profile.expiresAt == profile.certificateExpirationDate
         let detail = "\(isCertificate ? "certificate" : "profile") expires \(Format.shortDateTime(profile.expiresAt))"
-        guard Expiry.isNear(profile.expiresAt) else { return Check(app.name, .ok, detail) }
-        return Check(app.name, .warning, detail, fix: isCertificate
+        guard Expiry.isNear(profile.expiresAt) else { return Check(name, .ok, detail) }
+        return Check(name, .warning, detail, fix: isCertificate
             ? "Create a new Apple Development certificate in Xcode, under Settings > Accounts, then deploy again"
-            : "ios-deploy run \(app.id)")
+            : "ios-deploy run \(app.id)\(device == config.defaultDevice ? "" : " --device \(device.id)")")
     }
 }

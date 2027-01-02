@@ -17,7 +17,7 @@ private final class Sandbox {
 
     init(
         config extra: String = "", keychain: String? = nil, build: String = "", failedInstalls: Int = 0,
-        launch: String = "", transport: String = #""localNetwork""#, serve: String = "exec sleep 30"
+        launch: String = "", appDevices: String = "", transport: String = #""localNetwork""#, serve: String = "exec sleep 30"
     ) throws {
         root = try temporaryDirectory().resolvingSymlinksInPath()
         try write("repo/Demo.xcodeproj/project.pbxproj", "")
@@ -26,13 +26,15 @@ private final class Sandbox {
         try git("add", "-A")
         try git("commit", "-qm", "feat: demo")
         try write("home/.config/ios-deploy/config.json", """
-        {\(extra) "device": {"name": "Momo", "udid": "UDID1"},
+        {\(extra) "devices": [{"id": "iphone", "name": "Momo", "udid": "UDID1"}, {"id": "ipad", "name": "Tablet", "udid": "UDID2"}],
          "apps": [{"id": "demo", "name": "Demo", "repo": "\(root.path)/repo", "project": "Demo.xcodeproj",
-                   "scheme": "Demo", "bundleId": "org.example.Demo"}]}
+                   "scheme": "Demo", "bundleId": "org.example.Demo"\(appDevices)}]}
         """)
         try write("devices.json", """
         {"result": {"devices": [{"hardwareProperties": {"udid": "UDID1"}, "deviceProperties": {"name": "Momo"},
-          "connectionProperties": {"pairingState": "paired", "transportType": \(transport)}}]}}
+          "connectionProperties": {"pairingState": "paired", "transportType": \(transport)}},
+          {"hardwareProperties": {"udid": "UDID2"}, "deviceProperties": {"name": "Tablet"},
+          "connectionProperties": {"pairingState": "paired", "transportType": "wired"}}]}}
         """)
         try write("errors.json", #"{"errors": [{"issueType": "Error", "message": "No Accounts: Add a new account"}]}"#)
         try profile().write(to: root.appending(path: "profile"))
@@ -44,7 +46,7 @@ private final class Sandbox {
             *"list devices"*) cat "$SANDBOX/devices.json" ;;
             *"build-results"*) cat "$SANDBOX/errors.json" ;;
             *"install app"*)
-                echo install >>"$SANDBOX/calls"
+                echo install >>"$SANDBOX/calls"; echo "$*" >>"$SANDBOX/installs"
                 [[ "$(grep -c '^install$' "$SANDBOX/calls")" -gt \(failedInstalls) ]] || { echo "ERROR: Tunnel dropped."; exit 1; } ;;
             *"process launch"*) echo launch >>"$SANDBOX/calls"; \(launch) ;;
         esac
@@ -74,10 +76,10 @@ private final class Sandbox {
 
     deinit { try? FileManager.default.removeItem(at: root) }
 
-    func start(_ arguments: [String] = []) throws -> Process {
+    func start(_ arguments: [String] = [], command: [String] = ["run", "demo"]) throws -> Process {
         let process = Process()
         process.executableURL = DeployKitTests.root.appending(path: ".build/debug/ios-deploy")
-        process.arguments = ["run", "demo"] + arguments
+        process.arguments = command + arguments
         process.environment = [
             "HOME": root.appending(path: "home").path,
             "CFFIXED_USER_HOME": root.appending(path: "home").path,
@@ -94,7 +96,14 @@ private final class Sandbox {
     }
 
     func deploy(_ arguments: String...) throws -> Int32 {
-        let process = try start(arguments)
+        try wait(for: start(arguments))
+    }
+
+    func command(_ command: String...) throws -> Int32 {
+        try wait(for: start(command: command))
+    }
+
+    private func wait(for process: Process) throws -> Int32 {
         process.waitUntilExit()
         output = read("output")
         return process.terminationStatus
@@ -150,7 +159,7 @@ private final class Sandbox {
     let sandbox = try Sandbox(launch: "echo 'BSErrorCodeDescription = Locked'; exit 1")
 
     #expect(try sandbox.deploy("--launch") == 0)
-    #expect(sandbox.runs.first?.install?.launchProblem == "The phone is locked")
+    #expect(sandbox.runs.first?.install?.launchProblem == "The device is locked")
 }
 
 @Test(arguments: ["", Sandbox.failedBuild])
@@ -197,6 +206,32 @@ func aDroppedInstallIsTriedThreeTimes(failures: Int, status: Int32) throws {
     let run = try #require(sandbox.runs.first)
     #expect(run.failure?.kind == .phoneUnreachable)
     #expect(try String(contentsOf: run.logURL, encoding: .utf8).contains("Momo is not reachable"))
+    #expect(sandbox.calls.isEmpty)
+}
+
+@Test func eachDeviceKeepsItsOwnRecordOfWhatIsInstalled() throws {
+    let sandbox = try Sandbox(appDevices: #", "devices": ["iphone", "ipad"]"#)
+
+    #expect(try sandbox.deploy("--device", "ipad") == 0)
+
+    #expect(sandbox.read("installs").contains("--device UDID2"))
+    #expect(sandbox.runs.first?.device == "ipad")
+    #expect(try sandbox.command("status", "demo") == 0)
+    let lines = sandbox.output.split(separator: "\n")
+    #expect(lines.first == "demo: never deployed")
+    #expect(lines.dropFirst().first?.hasPrefix("demo (ipad): ? (") == true)
+
+    #expect(try sandbox.deploy() == 0)
+    #expect(sandbox.read("installs").contains("--device UDID1"))
+    #expect(sandbox.runs.map(\.device) == ["iphone", "ipad"])
+}
+
+@Test(arguments: [("ipad", "Demo is not set up for Tablet"), ("watch", "Known: iphone, ipad")])
+func anAppGoesOnlyOnItsOwnDevices(device: String, error: String) throws {
+    let sandbox = try Sandbox()
+
+    #expect(try sandbox.deploy("--device", device) == 1)
+    #expect(sandbox.output.contains(error))
     #expect(sandbox.calls.isEmpty)
 }
 
@@ -313,7 +348,10 @@ func aRemoteDeployNeedsTailscaleBeforeItBuilds(status: String, error: String) th
 
 @Test func theExampleConfigLoads() throws {
     let config = try Config.load(from: root.appending(path: "config.example.json"))
-    #expect(config.apps.map(\.id) == ["trace", "usc"])
+    #expect(config.apps.map(\.id) == ["trace", "usc", "hub"])
+    #expect(config.defaultDevice.id == "iphone")
+    #expect(config.devices(of: try config.app("trace")).map(\.id) == ["iphone"])
+    #expect(config.devices(of: try config.app("hub")).map(\.id) == ["iphone", "ipad"])
 }
 
 private extension Sandbox {

@@ -10,11 +10,21 @@ enum Phase: Equatable {
     var isFailed: Bool { if case .failed = self { true } else { false } }
 }
 
-enum OnPhone: Equatable {
+enum OnDevice: Equatable {
     case checking, installed(String), notInstalled, unavailable
 }
 
-/// What the run files say about one app.
+/// One app on one device.
+struct Target: Hashable {
+    let appID: String
+    let deviceID: String
+    let isDefaultDevice: Bool
+
+    /// The app id alone on the default device, so that its saved ticks still apply.
+    var key: String { isDefaultDevice ? appID : "\(appID)@\(deviceID)" }
+}
+
+/// What the run files say about one app on one device.
 struct RunHistory {
     let runs: [DeployRun]
     let icon: NSImage?
@@ -29,19 +39,21 @@ struct RunHistory {
 }
 
 struct AppStatus: Identifiable {
+    let target: Target
     let config: Config.App
+    let device: Config.Device
     let lastRun: DeployRun?
     let lastInstall: DeployRun?
     let icon: NSImage?
     let phase: Phase
     let skipped: Bool
     let pending: PendingChanges?
-    let onPhone: OnPhone
-    let phoneProfile: InstalledProfile?
+    let onDevice: OnDevice
+    let deviceProfile: InstalledProfile?
     let extensionProfiles: [InstalledProfile]
     let crashes: [CrashReport]
 
-    var id: String { config.id }
+    var id: String { target.key }
     var install: DeployRun.Install? { lastInstall?.install }
-    var validity: DateInterval? { Expiry.validity(of: install, onPhone: phoneProfile) }
+    var validity: DateInterval? { Expiry.validity(of: install, onPhone: deviceProfile) }
 }

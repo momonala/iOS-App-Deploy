@@ -1,8 +1,16 @@
 {
-  "device": {
-    "name": "Momo",
-    "udid": "00008110-0000000000000001"
-  },
+  "devices": [
+    {
+      "id": "iphone",
+      "name": "Momo",
+      "udid": "00008110-0000000000000001"
+    },
+    {
+      "id": "ipad",
+      "name": "iPad",
+      "udid": "00008132-0000000000000002"
+    }
+  ],
   "appStoreConnect": {
     "keyId": "XXXXXXXXXX",
     "issuerId": "00000000-0000-0000-0000-000000000000"
@@ -11,7 +19,7 @@
     {
       "id": "trace",
       "name": "Trace",
-      "repo": "~/code/projects/Trace",
+      "repo": "~/path/to/Trace",
       "project": "Trace.xcodeproj",
       "scheme": "Trace",
       "bundleId": "org.mnalavadi.Trace"
@@ -19,10 +27,19 @@
     {
       "id": "usc",
       "name": "Urban Sports Club",
-      "repo": "~/code/projects/UrbanSportsClub",
+      "repo": "~/path/to/UrbanSportsClub",
       "project": "Urban Sports Club.xcodeproj",
       "scheme": "Urban Sports Club",
       "bundleId": "mnalavadi.Urban-Sports-Club"
+    },
+    {
+      "id": "hub",
+      "name": "Hub",
+      "repo": "~/path/to/Hub",
+      "project": "Hub.xcodeproj",
+      "scheme": "Hub",
+      "bundleId": "org.mnalavadi.Hub",
+      "devices": ["iphone", "ipad"]
     }
   ]
 }

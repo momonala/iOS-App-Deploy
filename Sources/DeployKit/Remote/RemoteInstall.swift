@@ -19,7 +19,7 @@ struct RemoteInstall {
     }
 
     /// Calls `onDownload` when the phone has taken the app, and returns once it is safe to exit.
-    func offer(_ product: BuiltApp, as app: Config.App, log: URL, onDownload: () throws -> Void) async throws {
+    func offer(_ product: BuiltApp, as app: Config.App, to device: Config.Device, log: URL, onDownload: () throws -> Void) async throws {
         let scratch = FileManager.default.temporaryDirectory.appending(path: "ios-deploy-ipa-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: scratch) }
         let ipa = try await package(product, in: scratch, log: log)
@@ -42,7 +42,7 @@ struct RemoteInstall {
             }
             group.addTask {
                 try await Task.sleep(for: Self.patience)
-                throw DeployFailure(kind: .timedOut, message: "The phone didn't download \(app.name) within \(Self.patience.formatted(.units()))")
+                throw DeployFailure(kind: .timedOut, message: "\(device.name) didn't download \(app.name) within \(Self.patience.formatted(.units()))")
             }
             try await group.next()
             try onDownload()

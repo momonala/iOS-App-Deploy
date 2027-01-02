@@ -6,10 +6,15 @@ import Foundation
 struct IOSDeploy: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "ios-deploy",
-        abstract: "Build my iOS apps and install them on my iPhone.",
+        abstract: "Build my iOS apps and install them on my iPhone or iPad.",
         discussion: "Apps are listed in ~/.config/ios-deploy/config.json. Exit code 0 means it worked.",
         subcommands: [Run.self, Status.self, Log.self, Crashes.self, Doctor.self]
     )
+}
+
+struct DeviceOptions: ParsableArguments {
+    @Option(name: .customLong("device"), help: "Device id from the config. The first one when left out.")
+    var id: String?
 }
 
 struct OutputOptions: ParsableArguments {

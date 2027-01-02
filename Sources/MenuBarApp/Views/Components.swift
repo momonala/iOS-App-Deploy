@@ -13,20 +13,6 @@ enum Metrics {
     static let nestIndent: CGFloat = 12
 }
 
-struct SectionLabel: View {
-    let title: String
-    init(_ title: String) { self.title = title }
-
-    var body: some View {
-        Text(title)
-            .font(.system(size: Metrics.small, weight: .semibold))
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, Metrics.outer)
-            .padding(.top, 6)
-            .padding(.bottom, 2)
-    }
-}
-
 struct StatusLabel: View {
     let text: String
     let color: Color

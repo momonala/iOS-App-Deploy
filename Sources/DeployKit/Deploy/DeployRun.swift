@@ -35,6 +35,8 @@ public struct DeployRun: Codable, Sendable, Equatable {
     }
 
     public let app: String
+    /// Id of the device deployed to. Nil in runs saved when there was only one, which all went to the default.
+    public let device: String?
     public let startedAt: Date
     public let source: SourceRepo.Snapshot
     public let configuration: String
@@ -64,7 +66,11 @@ public struct DeployRun: Codable, Sendable, Equatable {
 }
 
 extension [DeployRun] {
-    /// The run that put the app on the phone, given the newest runs first.
+    public func on(_ device: Config.Device, of config: Config) -> [DeployRun] {
+        filter { ($0.device ?? config.defaultDevice.id) == device.id }
+    }
+
+    /// The run that put the app on the device, given the newest runs of one device first.
     public var lastInstalled: DeployRun? { first { $0.install != nil } }
 }
 

@@ -50,11 +50,11 @@ public struct RunStore: Sendable {
         }
     }
 
-    /// Keeps the newest runs and the last successful one, which says what is on the phone.
+    /// Keeps the newest runs and each device's last successful one, which says what is on it.
     func prune(_ app: String) throws {
         let runs = savedRuns(of: app)
-        let lastInstalled = runs.lastInstalled
-        for run in runs.dropFirst(Self.keptRuns) where run != lastInstalled {
+        let lastInstalled = Dictionary(grouping: runs, by: \.device).values.compactMap(\.lastInstalled)
+        for run in runs.dropFirst(Self.keptRuns) where !lastInstalled.contains(run) {
             try FileManager.default.removeItem(at: run.directory)
         }
     }

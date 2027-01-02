@@ -3,6 +3,7 @@ import SwiftUI
 
 struct AppDetail: View {
     let app: AppStatus
+    let device: DeviceModel
     let model: AppModel
 
     var body: some View {
@@ -32,10 +33,10 @@ struct AppDetail: View {
                     DetailRow("Profile") { MonoText(profile.uuid) }
                     DetailRow("Signed", nested: true) { Text("\(Format.dateTime(profile.creationDate)) · team \(profile.teamID)") }
                 }
-                if let installed = model.phone.readings.installedProfiles {
-                    DetailRow("On phone", nested: app.install != nil) {
-                        Text(phoneProfileText(installed.readAt))
-                            .foregroundStyle(app.phoneProfile == nil ? Color.orange : .primary)
+                if let installed = device.readings.installedProfiles {
+                    DetailRow("On device", nested: app.install != nil) {
+                        Text(deviceProfileText(installed.readAt))
+                            .foregroundStyle(app.deviceProfile == nil ? Color.orange : .primary)
                     }
                     ForEach(app.extensionProfiles, id: \.bundleId) { profile in
                         DetailRow(extensionName(profile.bundleId), nested: true) {
@@ -50,7 +51,7 @@ struct AppDetail: View {
                     }
                 }
                 DetailRow("Installed") { Text(installedText) }
-                if let crashes = model.phone.readings.crashes {
+                if let crashes = device.readings.crashes {
                     DetailRow("Crashes") {
                         Text(crashText)
                             .foregroundStyle(crashedSinceDeploy ? Color.orange : .primary)
@@ -68,7 +69,7 @@ struct AppDetail: View {
             .textSelection(.enabled)
 
             HStack(spacing: 8) {
-                Button(app.phase.isFailed ? "Retry" : "Deploy Now") { Task { await model.deploy(app.id) } }
+                Button(app.phase.isFailed ? "Retry" : "Deploy Now") { Task { await model.deploy(app.target) } }
                     .buttonStyle(.borderedProminent)
                     .disabled(model.isDeploying)
                 Button("Open Log") { if let run = app.lastRun { NSWorkspace.shared.open(run.logURL) } }
@@ -101,20 +102,20 @@ struct AppDetail: View {
     }
 
     private var crashText: String {
-        guard let newest = app.crashes.first else { return "None on phone" }
+        guard let newest = app.crashes.first else { return "None on device" }
         let since = crashedSinceDeploy ? ", since deploy" : ""
         return "\(app.crashes.count) · newest \(Format.relativeDateTime(newest.date))\(since)"
     }
 
-    private func phoneProfileText(_ readAt: Date) -> String {
-        guard let phone = app.phoneProfile else { return "No profile for this app" }
-        if let profile = app.install?.profile, profile.uuid.caseInsensitiveCompare(phone.uuid) == .orderedSame {
+    private func deviceProfileText(_ readAt: Date) -> String {
+        guard let found = app.deviceProfile else { return "No profile for this app" }
+        if let profile = app.install?.profile, profile.uuid.caseInsensitiveCompare(found.uuid) == .orderedSame {
             return "Same profile"
         }
         if let installed = app.install?.at, readAt < installed {
             return "Not read since last deploy"
         }
-        return "Different, expires \(Format.dateTime(phone.expirationDate))"
+        return "Different, expires \(Format.dateTime(found.expirationDate))"
     }
 
     private func extensionName(_ bundleId: String) -> String {
@@ -122,11 +123,11 @@ struct AppDetail: View {
     }
 
     private var installedText: String {
-        switch app.onPhone {
+        switch app.onDevice {
         case .installed(let version): version
         case .checking: "Checking…"
         case .notInstalled: "Not installed"
-        case .unavailable: "Phone not reachable"
+        case .unavailable: "Device not reachable"
         }
     }
 }

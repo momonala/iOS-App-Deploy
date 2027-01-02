@@ -1,13 +1,13 @@
 import DeployKit
 import SwiftUI
 
-struct PhoneDetail: View {
-    let phone: PhoneModel
+struct DeviceDetail: View {
+    let device: DeviceModel
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Grid(alignment: .leading, horizontalSpacing: Metrics.columnGap, verticalSpacing: 3) {
-                if let details = phone.details {
+                if let details = device.details {
                     DetailRow("Model") { Text("\(details.model) · \(details.productType) · \(details.hardwareModel)") }
                     if let bytes = details.storageBytes {
                         DetailRow("Storage", nested: true) { Text(bytes.formatted(.byteCount(style: .decimal))) }
@@ -23,13 +23,13 @@ struct PhoneDetail: View {
                 } else {
                     DetailRow("Details") { Text("Reading…").foregroundStyle(.secondary) }
                 }
-                if let lock = phone.lockState {
+                if let lock = device.lockState {
                     DetailRow("Lock") {
                         Text(lock.unlockedSinceBoot ? (lock.passcodeRequired ? "Locked" : "Unlocked") : "Not unlocked since boot")
                             .foregroundStyle(lock.unlockedSinceBoot ? .primary : Color.red)
                     }
                 }
-                if let details = phone.details {
+                if let details = device.details {
                     DetailRow("Connection") { Text(connectionText(details)) }
                 }
                 batteryRows
@@ -38,7 +38,7 @@ struct PhoneDetail: View {
             .monospacedDigit()
             .textSelection(.enabled)
 
-            if let url = phone.details?.devicesURL {
+            if let url = device.details?.devicesURL {
                 Button("Open in Xcode Devices") { NSWorkspace.shared.open(url) }
                     .controlSize(.small)
             }
@@ -50,7 +50,7 @@ struct PhoneDetail: View {
 
     @ViewBuilder
     private var batteryRows: some View {
-        if let battery = phone.readings.battery {
+        if let battery = device.readings.battery {
             DetailRow("Battery") {
                 Text(chargeText(battery))
             }
@@ -62,11 +62,11 @@ struct PhoneDetail: View {
                 Text(battery.temperatureCelsius.formatted(.number.precision(.fractionLength(1))) + " °C")
             }
             DetailRow("Read", nested: true) {
-                Text(Format.relativeDateTime(battery.readAt) + (phone.wifiSync.problem == nil ? "" : " · not visible now"))
+                Text(Format.relativeDateTime(battery.readAt) + (device.wifiSync.problem == nil ? "" : " · not visible now"))
                     .foregroundStyle(.secondary)
             }
         } else {
-            DetailRow("Battery") { Text(phone.wifiSync.problem ?? "Reading…").foregroundStyle(.secondary) }
+            DetailRow("Battery") { Text(device.wifiSync.problem ?? "Reading…").foregroundStyle(.secondary) }
         }
     }
 

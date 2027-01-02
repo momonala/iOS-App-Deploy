@@ -1,7 +1,7 @@
 import DeployKit
 import SwiftUI
 
-struct PhoneRow: View {
+struct DeviceRow: View {
     let connection: Connection
     let name: String
     let udid: String
@@ -9,7 +9,7 @@ struct PhoneRow: View {
 
     var body: some View {
         HStack(spacing: Metrics.columnGap) {
-            Image(systemName: "iphone")
+            Image(systemName: connection.info?.model.hasPrefix("iPad") == true ? "ipad" : "iphone")
                 .font(.system(size: 18))
                 .foregroundStyle(.secondary)
                 .frame(width: Metrics.iconSize, height: Metrics.iconSize)
@@ -36,7 +36,7 @@ struct PhoneRow: View {
     }
 
     private var subtitle: String {
-        if case .unreachable = connection { return "Same Wi-Fi? Phone unlocked?" }
+        if case .unreachable = connection { return "Same Wi-Fi? Unlocked?" }
         guard let info = connection.info else { return udid }
         return "\(info.model) · iOS \(info.osVersion)"
     }

@@ -69,7 +69,7 @@ func buildFailuresSayWhatToDoNext(messages: [String], kind: DeployFailure.Kind) 
 
 @Test(arguments: [
     ("ERROR: The application failed to launch. (com.apple.dt.CoreDeviceError error 10002 (0x2712))\n   BSErrorCodeDescription = Locked",
-     "The phone is locked"),
+     "The device is locked"),
     ("noise\nERROR: Unable to install. (com.apple.dt.CoreDeviceError error 3002 (0xBBA))\n  more", "Unable to install."),
     ("nothing useful", "devicectl gave no reason, see the log"),
 ])

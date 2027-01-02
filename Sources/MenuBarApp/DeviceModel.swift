@@ -27,8 +27,8 @@ enum WiFiSyncStatus {
     }
 }
 
-/// The last good readings, saved because the phone is often out of reach.
-struct PhoneReadings: Codable {
+/// The last good readings, saved because a device is often out of reach.
+struct DeviceReadings: Codable {
     var battery: BatterySnapshot?
     var installedProfiles: Reading<[InstalledProfile]>?
     var crashes: Reading<[CrashReport]>?
@@ -36,32 +36,33 @@ struct PhoneReadings: Codable {
 
 @MainActor
 @Observable
-final class PhoneModel {
+final class DeviceModel: Identifiable {
     private(set) var connection = Connection.checking(lastKnown: nil)
     private(set) var details: PhoneDetails?
     private(set) var lockState: LockState?
     private(set) var wifiSync = WiFiSyncStatus.visible
-    private(set) var readings: PhoneReadings
+    private(set) var readings: DeviceReadings
 
-    var device: Config.Device?
+    let device: Config.Device
+    nonisolated var id: String { device.id }
 
     @ObservationIgnored private var isReadingWiFiSync = false
     @ObservationIgnored private var isReadingCrashes = false
-    private static let readingsFile = Locations.support.appending(path: "phone.json")
+    private var readingsFile: URL { Locations.support.appending(path: "readings-\(device.id).json") }
 
-    init() {
-        readings = (try? JSON.decode(PhoneReadings.self, from: Data(contentsOf: Self.readingsFile))) ?? PhoneReadings()
+    init(_ device: Config.Device) {
+        self.device = device
+        readings = DeviceReadings()
+        readings = (try? JSON.decode(DeviceReadings.self, from: Data(contentsOf: readingsFile))) ?? DeviceReadings()
     }
 
     func refreshConnection() async {
-        guard let device else { return }
         connection = .checking(lastKnown: connection.info)
         let info = try? await Devicectl(device: device).info()
         connection = if let info, info.transport != nil { .connected(info) } else { .unreachable(lastKnown: info ?? connection.info) }
     }
 
     func refreshDetails() async {
-        guard let device else { return }
         let phone = Devicectl(device: device)
         async let details = try? phone.details()
         async let lockState = try? phone.lockState()
@@ -72,7 +73,7 @@ final class PhoneModel {
     }
 
     func refreshWiFiSync() async {
-        guard let device, !isReadingWiFiSync else { return }
+        guard !isReadingWiFiSync else { return }
         guard WiFiSync.isInstalled else {
             wifiSync = .missingTool
             return
@@ -91,7 +92,7 @@ final class PhoneModel {
     }
 
     func refreshCrashes(of processes: Set<String>) async {
-        guard let device, !isReadingCrashes else { return }
+        guard !isReadingCrashes else { return }
         isReadingCrashes = true
         defer { isReadingCrashes = false }
         let readAt = Date.now
@@ -103,9 +104,9 @@ final class PhoneModel {
     private func save() {
         do {
             try FileManager.default.createDirectory(at: Locations.support, withIntermediateDirectories: true)
-            try JSON.encode(readings).write(to: Self.readingsFile, options: .atomic)
+            try JSON.encode(readings).write(to: readingsFile, options: .atomic)
         } catch {
-            logger.error("saving phone readings: \(error.localizedDescription)")
+            logger.error("saving device readings: \(error.localizedDescription)")
         }
     }
 }

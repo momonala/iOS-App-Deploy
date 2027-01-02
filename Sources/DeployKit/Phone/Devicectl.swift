@@ -1,6 +1,6 @@
 import Foundation
 
-/// The phone, through Apple's `devicectl`.
+/// One device, through Apple's `devicectl`.
 public struct Devicectl: Sendable {
     private static let attempts = 3
 
@@ -52,7 +52,7 @@ public struct Devicectl: Sendable {
         guard try await info()?.transport != nil else {
             throw DeployFailure(
                 kind: .phoneUnreachable, message: "\(device.name) is not reachable",
-                fix: "Unlock the phone and check it is on the same Wi-Fi"
+                fix: "Unlock \(device.name) and check it is on the same Wi-Fi"
             )
         }
     }
@@ -90,7 +90,7 @@ public struct Devicectl: Sendable {
 
     /// "ERROR: The application failed to launch. (com.apple… error 10002 (0x2712))" without the codes.
     static func errorMessage(in output: String) -> String {
-        if output.contains("BSErrorCodeDescription = Locked") { return "The phone is locked" }
+        if output.contains("BSErrorCodeDescription = Locked") { return "The device is locked" }
         guard let match = output.firstMatch(of: #/ERROR: (.+?)(?: \(\S+ error .*)?(?:\n|$)/#) else {
             return "devicectl gave no reason, see the log"
         }
